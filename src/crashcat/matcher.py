@@ -111,6 +111,18 @@ class IssueMatcher:
     def issues(self) -> list[Issue]:
         return list(self._issues.values())
 
+    def load_issue(self, issue: Issue) -> None:
+        """Restore a persisted issue and its fingerprints into matcher state."""
+        self._issues[issue.issue_id] = issue
+        self._exc_to_issues.setdefault(issue.root_exception, []).append(issue.issue_id)
+        for fp in issue.fingerprints:
+            self._fp_to_issue[fp] = issue.issue_id
+        # Ensure next generated ID is strictly greater than any restored ISS-XXXX.
+        if issue.issue_id.startswith("ISS-"):
+            suffix = issue.issue_id[4:]
+            if suffix.isdigit():
+                self._next_number = max(self._next_number, int(suffix) + 1)
+
     def get_issue(self, issue_id: str) -> Issue:
         return self._issues[issue_id]
 
