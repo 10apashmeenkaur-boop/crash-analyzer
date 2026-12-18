@@ -23,6 +23,8 @@ _SRC = _ROOT / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
+from crashcat.matcher import IssueMatcher, SIMILARITY_THRESHOLD
+from crashcat.normalizer import infer_app_prefix, normalize_trace
 from crashcat.parser import ParseResult, parse_file
 
 _FRAME_RE = re.compile(r"^\s*at\s+([^\s(]+)")
@@ -308,19 +310,106 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def evaluate_matcher(
+    reports: Sequence[ParseResult],
+    *,
+    include_line_numbers: bool = False,
+    clean_messages: bool = True,
+    use_similarity: bool = True,
+    use_message: bool = True,
+    similarity_threshold: float = SIMILARITY_THRESHOLD,
+    holdout: bool = False,
+    seed: int = 42,
+) -> tuple[EvalMetrics, IssueMatcher]:
+    """Run ``IssueMatcher`` on labelled reports and return metrics and matcher state."""
+    app_prefix = infer_app_prefix(r.stack_trace for r in reports)
+    matcher = IssueMatcher(
+        similarity_threshold=similarity_threshold,
+        use_similarity=use_similarity,
+        use_message=use_message,
+    )
+
+    true_all: dict[str, str] = {}
+    pred_all: dict[str, str] = {}
+    for report in reports:
+        assert report.report_id is not None
+        assert report.issue_id is not None
+        trace = normalize_trace(
+            report.stack_trace,
+            app_prefix=app_prefix,
+            include_line_numbers=include_line_numbers,
+            clean_messages=clean_messages,
+        )
+        issue = matcher.match(trace)
+        true_all[report.report_id] = report.issue_id
+        pred_all[report.report_id] = issue.issue_id
+
+    if holdout:
+        selected = select_holdout_issues(set(true_all.values()), seed=seed)
+        true_eval = {rid: iid for rid, iid in true_all.items() if iid in selected}
+        pred_eval = {rid: pred_all[rid] for rid in true_eval}
+    else:
+        true_eval = true_all
+        pred_eval = pred_all
+
+    return score_grouping(true_eval, pred_eval), matcher
+
+
+def format_ablation_table(reports: Sequence[ParseResult], *, holdout: bool, seed: int) -> str:
+    """Compare F1/ARI across key normalizer and matcher settings."""
+    configs = [
+        ("Full (no lines, clean msg, sim ON)", False, True, True),
+        ("With line numbers", True, True, True),
+        ("Without message cleaning", False, False, True),
+        ("Without similarity matching", False, True, False),
+    ]
+    lines = [
+        "",
+        "=== Ablation Table ===",
+        f"{'Configuration':<36} {'Issues':>6} {'P':>7} {'R':>7} {'F1':>7} {'ARI':>7}",
+        "-" * 74,
+    ]
+    for name, inc_lines, clean_msg, use_sim in configs:
+        m, _ = evaluate_matcher(
+            reports,
+            include_line_numbers=inc_lines,
+            clean_messages=clean_msg,
+            use_similarity=use_sim,
+            holdout=holdout,
+            seed=seed,
+        )
+        lines.append(
+            f"{name:<36} {m.num_predicted_issues:>6} "
+            f"{m.precision:>7.4f} {m.recall:>7.4f} {m.f1:>7.4f} {m.ari:>7.4f}"
+        )
+    return "\n".join(lines)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     reports = load_labelled_reports(args.input)
-    metrics = evaluate_grouper(
+
+    base_metrics = evaluate_grouper(
         reports,
         baseline_group_key,
         holdout=args.holdout,
         seed=args.seed,
     )
-    label = "baseline (exception + top frame)"
-    if args.holdout:
-        label += f" [holdout, seed={args.seed}]"
-    print(format_report(metrics, label=label))
+    suffix = f" [holdout, seed={args.seed}]" if args.holdout else ""
+    print(format_report(base_metrics, label=f"baseline (exception + top frame){suffix}"))
+    print()
+
+    real_metrics, matcher = evaluate_matcher(
+        reports,
+        holdout=args.holdout,
+        seed=args.seed,
+    )
+    print(format_report(real_metrics, label=f"crashcat matcher{suffix}"))
+    print(
+        f"\nInferred app prefix: {infer_app_prefix(r.stack_trace for r in reports)} "
+        f"| Total issues created: {len(matcher.issues)}"
+    )
+    print(format_ablation_table(reports, holdout=args.holdout, seed=args.seed))
     return 0
 
 
