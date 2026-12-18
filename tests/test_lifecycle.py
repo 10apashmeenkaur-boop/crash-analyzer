@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+TESTS_DIR = ROOT / "tests"
+if str(TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR))
+
+from synthetic import APP_PACKAGE as SYNTH_APP_PACKAGE, generate_synthetic_app_text
 
 from crashcat.ranking import rank_issues
 from crashcat.repository import CrashRepository
@@ -199,3 +208,48 @@ def test_restart_preserves_issue_ids_and_reset_clears_all(tmp_path: Path) -> Non
         assert repo2.load_seen_ids() == set()
         assert compute_statuses(repo2.conn) == {}
         assert rank_issues(repo2.conn) == []
+
+
+def test_four_week_issue_counts_unchanged(tmp_path: Path) -> None:
+    data_dir = ROOT / "data"
+    if not (data_dir / "reports-week1.txt").exists():
+        return
+
+    db = tmp_path / "four_weeks.db"
+    expected_issues = [39, 42, 43, 43]
+    expected_statuses = [
+        {"new": 39},
+        {"new": 3, "ongoing": 38, "quiet": 1},
+        {"new": 1, "ongoing": 39, "back": 1, "quiet": 2},
+        {"ongoing": 38, "quiet": 5},
+    ]
+
+    with CrashRepository(db) as repo:
+        for i in range(4):
+            summary = repo.ingest_file(data_dir / f"reports-week{i + 1}.txt")
+            assert summary.total_issues == expected_issues[i]
+            status_counts = dict(Counter(compute_statuses(repo.conn).values()))
+            assert status_counts == expected_statuses[i]
+
+
+def test_reset_reinfer_app_prefix_for_new_app(tmp_path: Path) -> None:
+    db = tmp_path / "switch_app.db"
+    app1_file = tmp_path / "app1.txt"
+    app2_file = tmp_path / "app2.txt"
+
+    app1_file.write_text(
+        _fmt("r1", "2026-11-01T10:00:00Z", "1.0.0", "u1", "yes", STACK_A),
+        encoding="utf-8",
+    )
+    syn_text, _ = generate_synthetic_app_text(reports_per_issue=3, seed=7)
+    app2_file.write_text(syn_text, encoding="utf-8")
+
+    with CrashRepository(db) as repo:
+        repo.ingest_file(app1_file)
+        assert repo.get_meta("app_prefix") == "org.acme.app"
+
+        repo.reset()
+        assert repo.get_meta("app_prefix") is None
+
+        repo.ingest_file(app2_file)
+        assert repo.get_meta("app_prefix") == SYNTH_APP_PACKAGE

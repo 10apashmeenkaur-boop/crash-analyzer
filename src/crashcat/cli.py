@@ -9,6 +9,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from crashcat import __version__
+from crashcat.fingerprint import short_frame_name
+from crashcat.normalizer import normalize_trace
 from crashcat.ranking import RankedIssue, rank_issues
 from crashcat.repository import CrashRepository
 from crashcat.status import compute_statuses
@@ -96,6 +98,17 @@ def _format_ranked_table(
     return "\n".join(lines)
 
 
+def _release_sort_key(release: str) -> tuple[int, ...]:
+    """Parse dotted numeric releases like ``4.10.0`` so they sort numerically."""
+    parts = []
+    for token in release.split("."):
+        digits = "".join(ch for ch in token if ch.isdigit())
+        if not digits:
+            return ()
+        parts.append(int(digits))
+    return tuple(parts)
+
+
 def _format_issue_detail(
     repo: CrashRepository,
     issue_id: str,
@@ -106,27 +119,52 @@ def _format_issue_detail(
     if item is None:
         return None
 
-    sample_row = repo.conn.execute(
-        "SELECT report_id, stack_trace FROM reports WHERE issue_id = ? "
-        "ORDER BY import_seq ASC, time ASC LIMIT 1",
+    # Pick example stack trace from the most recent release; ties -> latest report time.
+    candidates = repo.conn.execute(
+        "SELECT report_id, release, time, stack_trace FROM reports WHERE issue_id = ?",
         (issue_id,),
-    ).fetchone()
+    ).fetchall()
+    sample_row = (
+        max(
+            candidates,
+            key=lambda r: (
+                _release_sort_key(str(r["release"])),
+                str(r["release"]),
+                str(r["time"]),
+                str(r["report_id"]),
+            ),
+        )
+        if candidates
+        else None
+    )
+
+    latest_crash_site = "-"
+    if sample_row is not None:
+        app_prefix = repo.get_meta("app_prefix")
+        trace = normalize_trace(str(sample_row["stack_trace"]), app_prefix=app_prefix)
+        frames = trace.app_frames if trace.app_frames else trace.framework_frames
+        if frames:
+            latest_crash_site = short_frame_name(frames[0])
 
     lines = [
-        f"Issue:    {item.issue_id}",
-        f"Title:    {item.title}",
-        f"Status:   {statuses.get(issue_id, item.status)}",
-        f"Reports:  {item.total_reports} (current file: {item.current_reports})",
-        f"Users:    {item.total_users} (current file: {item.current_users})",
-        f"Releases: {', '.join(item.releases) if item.releases else '-'}",
-        f"First:    {item.first_seen}",
-        f"Last:     {item.last_seen}",
+        f"Issue:             {item.issue_id}",
+        f"Title:             {item.title}",
+        f"Latest crash site: {latest_crash_site}",
+        f"Status:            {statuses.get(issue_id, item.status)}",
+        f"Reports:           {item.total_reports} (current file: {item.current_reports})",
+        f"Users:             {item.total_users} (current file: {item.current_users})",
+        f"Releases:          {', '.join(item.releases) if item.releases else '-'}",
+        f"First:             {item.first_seen}",
+        f"Last:              {item.last_seen}",
     ]
 
     if sample_row is not None:
         trace_lines = str(sample_row["stack_trace"]).splitlines()
         lines.append("")
-        lines.append(f"Example stack trace ({sample_row['report_id']}):")
+        lines.append(
+            f"Example stack trace ({sample_row['report_id']}, "
+            f"release {sample_row['release']}, {sample_row['time']}):"
+        )
         if len(trace_lines) > MAX_STACK_LINES:
             lines.extend(trace_lines[:MAX_STACK_LINES])
             cut = len(trace_lines) - MAX_STACK_LINES

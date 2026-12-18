@@ -88,8 +88,9 @@ def test_cli_import_reimport_issues_show_reports_reset(tmp_path: Path) -> None:
     code, out, err = _run(["--db", str(db), "show", "ISS-0001"])
     assert code == 0
     assert "ISS-0001" in out
-    assert "Reports:  2" in out
-    assert "Users:    1" in out
+    assert "Reports:" in out and "2" in out
+    assert "Users:" in out and "1" in out
+    assert "Latest crash site: Tree.visit" in out
     assert "more lines cut" in out
 
     # reports command with --limit and anonymous user shown as "-"
@@ -177,3 +178,49 @@ def test_cli_top_20_and_all_flag(tmp_path: Path) -> None:
     code, out, err = _run(["--db", str(db), "issues", "--all"])
     assert code == 0
     assert "Showing all 25 issues." in out
+
+
+def test_cli_show_picks_latest_release_and_keeps_title_stable(tmp_path: Path) -> None:
+    db = tmp_path / "latest.db"
+    w1 = tmp_path / "w1.txt"
+    w2 = tmp_path / "w2.txt"
+
+    old_stack = (
+        "java.lang.IllegalStateException: Record 09a9025e-6c10-2eb0-8758-9da865c6beb5 locked\n"
+        "\tat org.acme.app.OldStore.save(OldStore.kt:12)\n"
+        "\tat org.acme.app.Editor$onEdit$1.invoke(Editor.kt:40)"
+    )
+    new_stack_early = (
+        "java.lang.IllegalStateException: Record 11b2025e-6c10-2eb0-8758-9da865c6beb5 locked\n"
+        "\tat org.acme.app.NewRepo.persist(NewRepo.kt:22)\n"
+        "\tat org.acme.app.Editor$onEdit$2.invoke(Editor.kt:55)"
+    )
+    new_stack_latest = (
+        "java.lang.IllegalStateException: Record 22c3025e-6c10-2eb0-8758-9da865c6beb5 locked\n"
+        "\tat org.acme.app.NewRepo.persist(NewRepo.kt:25)\n"
+        "\tat org.acme.app.Editor$onEdit$2.invoke(Editor.kt:58)"
+    )
+
+    w1.write_text(
+        _make_report("r_old", "2026-11-01T10:00:00Z", "1.9.0", "u1", "yes", old_stack),
+        encoding="utf-8",
+    )
+    w2.write_text(
+        _make_report("r_new_1", "2026-11-08T10:00:00Z", "1.10.0", "u2", "yes", new_stack_early)
+        + "\n"
+        + _make_report("r_new_2", "2026-11-08T12:00:00Z", "1.10.0", "u3", "yes", new_stack_latest),
+        encoding="utf-8",
+    )
+
+    assert _run(["--db", str(db), "import", str(w1)])[0] == 0
+    assert _run(["--db", str(db), "import", str(w2)])[0] == 0
+
+    code, out, err = _run(["--db", str(db), "show", "ISS-0001"])
+    assert code == 0
+    # Title stays anchored to first-seen crash site.
+    assert "Title:             IllegalStateException: Record <UUID> locked in OldStore.save" in out
+    # Latest crash site reflects refactored frame from release 1.10.0.
+    assert "Latest crash site: NewRepo.persist" in out
+    # Example stack trace is the latest report in the highest numeric release (1.10.0 > 1.9.0).
+    assert "Example stack trace (r_new_2, release 1.10.0, 2026-11-08T12:00:00Z):" in out
+    assert "NewRepo.persist(NewRepo.kt:25)" in out

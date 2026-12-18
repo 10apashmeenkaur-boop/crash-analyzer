@@ -11,7 +11,9 @@ from pathlib import Path
 from crashcat.fingerprint import compute_fingerprint
 from crashcat.matcher import Issue, IssueMatcher
 from crashcat.normalizer import infer_app_prefix, normalize_trace
-from crashcat.parser import parse_file
+from crashcat.parser import ParseResult, parse_file
+
+APP_PREFIX_SAMPLE_SIZE = 500
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -175,7 +177,12 @@ class CrashRepository:
         return int(row["cnt"]) if row else 0
 
     def ingest_file(self, path: str | Path) -> ImportSummary:
-        """Parse, match, and persist a crash report file inside one transaction."""
+        """Stream-parse, match, and persist a crash report file in one transaction.
+
+        If ``app_prefix`` has not been inferred yet, buffers only the first
+        ``APP_PREFIX_SAMPLE_SIZE`` valid reports to infer it, then streams all
+        remaining reports directly into SQLite (O(1) memory).
+        """
         file_path = Path(path)
         seen_ids = self.load_seen_ids()
         matcher = self.load_matcher()
@@ -184,37 +191,22 @@ class CrashRepository:
             fp: i.issue_id for i in matcher.issues for fp in i.fingerprints
         }
 
-        valid_results = []
+        app_prefix = self.get_meta("app_prefix")
+        imported_at = datetime.now(timezone.utc).isoformat()
+        added = 0
         duplicate_count = 0
         invalid_count = 0
-
-        for result in parse_file(file_path, seen_ids=seen_ids):
-            if result.status == "valid":
-                valid_results.append(result)
-            elif result.status == "duplicate":
-                duplicate_count += 1
-            else:
-                invalid_count += 1
-
-        app_prefix = self.get_meta("app_prefix")
-        if app_prefix is None and valid_results:
-            app_prefix = infer_app_prefix(r.stack_trace for r in valid_results)
-
-        imported_at = datetime.now(timezone.utc).isoformat()
-        added = len(valid_results)
+        sample_buffer: list[ParseResult] = []
 
         with self.conn:
-            if app_prefix is not None:
-                self.set_meta("app_prefix", app_prefix)
-
             cur = self.conn.execute(
                 "INSERT INTO imports (file_path, imported_at, valid_count, duplicate_count, invalid_count) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (str(file_path), imported_at, added, duplicate_count, invalid_count),
+                "VALUES (?, ?, 0, 0, 0)",
+                (str(file_path), imported_at),
             )
             import_seq = int(cur.lastrowid)
 
-            for r in valid_results:
+            def _persist_report(r: ParseResult) -> None:
                 assert r.report_id is not None
                 assert r.time is not None
                 assert r.release is not None
@@ -267,6 +259,41 @@ class CrashRepository:
                         r.stack_trace,
                     ),
                 )
+
+            def _flush_sample_and_infer_prefix() -> None:
+                nonlocal app_prefix
+                if app_prefix is None and sample_buffer:
+                    app_prefix = infer_app_prefix(r.stack_trace for r in sample_buffer)
+                    if app_prefix is not None:
+                        self.set_meta("app_prefix", app_prefix)
+                for buffered in sample_buffer:
+                    _persist_report(buffered)
+                sample_buffer.clear()
+
+            for result in parse_file(file_path, seen_ids=seen_ids):
+                if result.status == "duplicate":
+                    duplicate_count += 1
+                    continue
+                if result.status != "valid":
+                    invalid_count += 1
+                    continue
+
+                added += 1
+                if app_prefix is None:
+                    sample_buffer.append(result)
+                    if len(sample_buffer) >= APP_PREFIX_SAMPLE_SIZE:
+                        _flush_sample_and_infer_prefix()
+                else:
+                    _persist_report(result)
+
+            if sample_buffer:
+                _flush_sample_and_infer_prefix()
+
+            self.conn.execute(
+                "UPDATE imports SET valid_count = ?, duplicate_count = ?, invalid_count = ? "
+                "WHERE import_seq = ?",
+                (added, duplicate_count, invalid_count, import_seq),
+            )
 
         return ImportSummary(
             import_seq=import_seq,
