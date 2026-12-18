@@ -11,7 +11,8 @@ from crashcat.fingerprint import (
 )
 from crashcat.normalizer import NormalizedTrace
 
-SIMILARITY_THRESHOLD = 0.6
+SIMILARITY_THRESHOLD = 0.5
+METHOD_SIMILARITY_THRESHOLD = 0.8
 
 
 @dataclass
@@ -21,6 +22,7 @@ class Issue:
     issue_id: str
     title: str
     root_exception: str
+    cleaned_message: str
     app_frames: tuple[str, ...]
     fingerprints: set[str] = field(default_factory=set)
     report_count: int = 0
@@ -28,6 +30,11 @@ class Issue:
 
 def _strip_line_number(frame: str) -> str:
     return frame.split(":", 1)[0]
+
+
+def _method_name(frame: str) -> str:
+    symbol = _strip_line_number(frame)
+    return symbol.rsplit(".", 1)[-1] if "." in symbol else symbol
 
 
 def frame_similarity(frames_a: tuple[str, ...], frames_b: tuple[str, ...]) -> float:
@@ -43,6 +50,21 @@ def frame_similarity(frames_a: tuple[str, ...], frames_b: tuple[str, ...]) -> fl
     return intersection / union
 
 
+def method_similarity(frames_a: tuple[str, ...], frames_b: tuple[str, ...]) -> float:
+    """Jaccard similarity over unique app method names (ignoring class and package)."""
+    set_a = {_method_name(f) for f in frames_a}
+    set_b = {_method_name(f) for f in frames_b}
+    if not set_a and not set_b:
+        return 1.0
+    if not set_a or not set_b:
+        return 0.0
+    return len(set_a & set_b) / len(set_a | set_b)
+
+
+def _method_sequence(frames: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(_method_name(f) for f in frames)
+
+
 class IssueMatcher:
     """Assigns normalized crash traces to permanent ``ISS-XXXX`` issues.
 
@@ -51,19 +73,32 @@ class IssueMatcher:
     2. Similarity match (when enabled) over app frames with the same root
        exception type and score >= ``similarity_threshold`` -> assign and
        record the new fingerprint variant.
-    3. Otherwise create a new permanent issue.
+    3. Gated method-name fallback (when enabled) against issues with the SAME
+       root exception type AND the SAME cleaned message, matching if the
+       ordered app method-name sequence is identical or method-name Jaccard
+       overlap >= ``method_similarity_threshold``.
+    4. Gated specific-message fallback (when enabled) when the non-empty
+       ``(root_exception, cleaned_message)`` pair belongs to ONLY ONE existing
+       issue AND at least one normalised app frame is shared.
+    5. Otherwise create a new permanent issue.
     """
 
     def __init__(
         self,
         *,
         similarity_threshold: float = SIMILARITY_THRESHOLD,
+        method_similarity_threshold: float = METHOD_SIMILARITY_THRESHOLD,
         use_similarity: bool = True,
+        use_method_fallback: bool = True,
+        use_specific_fallback: bool = True,
         use_message: bool = True,
         top_n_frames: int = DEFAULT_TOP_FRAMES,
     ) -> None:
         self.similarity_threshold = similarity_threshold
+        self.method_similarity_threshold = method_similarity_threshold
         self.use_similarity = use_similarity
+        self.use_method_fallback = use_method_fallback
+        self.use_specific_fallback = use_specific_fallback
         self.use_message = use_message
         self.top_n_frames = top_n_frames
 
@@ -113,13 +148,70 @@ class IssueMatcher:
                 best_issue.report_count += 1
                 return best_issue
 
-        # 3. Create new permanent issue
+        # 3. Gated method-name fallback (same root exception AND same cleaned message)
+        if self.use_method_fallback and trace.app_frames:
+            trace_methods = _method_sequence(trace.app_frames)
+            best_fallback: Issue | None = None
+            best_fallback_score = 0.0
+            for candidate_id in self._exc_to_issues.get(trace.root_exception, ()):
+                candidate = self._issues[candidate_id]
+                if not candidate.app_frames:
+                    continue
+                if candidate.cleaned_message != trace.cleaned_message:
+                    continue
+                cand_methods = _method_sequence(candidate.app_frames)
+                if cand_methods == trace_methods:
+                    best_fallback = candidate
+                    best_fallback_score = 1.0
+                    break
+                m_score = method_similarity(trace.app_frames, candidate.app_frames)
+                if m_score >= self.method_similarity_threshold and m_score > best_fallback_score:
+                    best_fallback = candidate
+                    best_fallback_score = m_score
+
+            if best_fallback is not None:
+                best_fallback.fingerprints.add(fp)
+                self._fp_to_issue[fp] = best_fallback.issue_id
+                best_fallback.report_count += 1
+                return best_fallback
+
+        # 4. Gated specific-message fallback (catches renamed crash-site frame
+        #    inside a refactored caller):
+        #    - (root_exception, cleaned_message) belongs to ONLY ONE existing issue
+        #    - cleaned message contains a high-specificity placeholder (<UUID>)
+        #    - top app frame changed, AND at least one normalised caller frame is shared
+        #      (prevents merging distinct bugs that merely share a generic helper frame)
+        if (
+            self.use_specific_fallback
+            and len(trace.app_frames) >= 2
+            and "<UUID>" in trace.cleaned_message
+        ):
+            same_exc_msg = [
+                self._issues[cid]
+                for cid in self._exc_to_issues.get(trace.root_exception, ())
+                if self._issues[cid].cleaned_message == trace.cleaned_message
+            ]
+            if len(same_exc_msg) == 1:
+                candidate = same_exc_msg[0]
+                if len(candidate.app_frames) >= 2:
+                    trace_top = _strip_line_number(trace.app_frames[0])
+                    cand_top = _strip_line_number(candidate.app_frames[0])
+                    trace_callers = {_strip_line_number(f) for f in trace.app_frames[1:]}
+                    cand_callers = {_strip_line_number(f) for f in candidate.app_frames[1:]}
+                    if trace_top != cand_top and (trace_callers & cand_callers):
+                        candidate.fingerprints.add(fp)
+                        self._fp_to_issue[fp] = candidate.issue_id
+                        candidate.report_count += 1
+                        return candidate
+
+        # 5. Create new permanent issue
         issue_id = f"ISS-{self._next_number:04d}"
         self._next_number += 1
         issue = Issue(
             issue_id=issue_id,
             title=format_issue_title(trace),
             root_exception=trace.root_exception,
+            cleaned_message=trace.cleaned_message,
             app_frames=trace.app_frames,
             fingerprints={fp},
             report_count=1,

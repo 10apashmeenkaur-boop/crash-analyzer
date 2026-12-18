@@ -316,6 +316,7 @@ def evaluate_matcher(
     include_line_numbers: bool = False,
     clean_messages: bool = True,
     use_similarity: bool = True,
+    use_method_fallback: bool = True,
     use_message: bool = True,
     similarity_threshold: float = SIMILARITY_THRESHOLD,
     holdout: bool = False,
@@ -326,6 +327,7 @@ def evaluate_matcher(
     matcher = IssueMatcher(
         similarity_threshold=similarity_threshold,
         use_similarity=use_similarity,
+        use_method_fallback=use_method_fallback,
         use_message=use_message,
     )
 

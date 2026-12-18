@@ -41,6 +41,7 @@ _FRAME_RE = re.compile(r"^\s*at\s+([\w.$<>-]+)\(([^)]*)\)\s*$")
 _CAUSED_BY_RE = re.compile(r"^\s*Caused by:\s*(.+)$")
 _SUPPRESSED_RE = re.compile(r"^\s*Suppressed:\s*(.+)$")
 _MORE_RE = re.compile(r"^\s*\.\.\.\s*\d+\s*more\s*$")
+_ANON_CLASS_NUM_RE = re.compile(r"\$\d+(?=\.|\$|$)")
 
 # Message cleaning regexes (order matters: URLs/paths/UUIDs before plain numbers).
 _URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
@@ -89,14 +90,20 @@ def is_framework_frame(symbol: str) -> bool:
     return symbol.startswith(FRAMEWORK_PREFIXES)
 
 
+def normalize_anonymous_numbers(symbol: str) -> str:
+    """Replace anonymous/lambda class numbers (e.g. ``$1``, ``$2``) with ``$N``."""
+    return _ANON_CLASS_NUM_RE.sub("$N", symbol)
+
+
 def _format_frame(symbol: str, source: str, *, include_line_numbers: bool) -> str:
+    normalized = normalize_anonymous_numbers(symbol)
     if not include_line_numbers:
-        return symbol
+        return normalized
     if ":" in source:
         _, line = source.rsplit(":", 1)
         if line.isdigit():
-            return f"{symbol}:{line}"
-    return symbol
+            return f"{normalized}:{line}"
+    return normalized
 
 
 def _short_exception_name(exc_type: str) -> str:

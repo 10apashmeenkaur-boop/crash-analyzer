@@ -11,6 +11,7 @@ from crashcat.normalizer import (
     collapse_repeats,
     infer_app_prefix,
     is_framework_frame,
+    normalize_anonymous_numbers,
     normalize_trace,
     parse_exception_chain,
 )
@@ -152,3 +153,76 @@ def test_matcher_permanent_ids_and_similarity_variants() -> None:
 
     assert i3.issue_id == "ISS-0002"
     assert i3.report_count == 1
+
+
+def test_normalize_anonymous_numbers() -> None:
+    assert (
+        normalize_anonymous_numbers("org.acme.EditorViewModel$onTextChanged$1.invokeSuspend")
+        == "org.acme.EditorViewModel$onTextChanged$N.invokeSuspend"
+    )
+    assert (
+        normalize_anonymous_numbers("org.acme.SyncApi$push$2.call")
+        == "org.acme.SyncApi$push$N.call"
+    )
+    # Named inner classes must remain untouched.
+    assert (
+        normalize_anonymous_numbers("org.acme.ApiException$Companion.from")
+        == "org.acme.ApiException$Companion.from"
+    )
+
+
+def test_specific_message_fallback_is_strictly_gated() -> None:
+    matcher = IssueMatcher()
+
+    # Refactored top frame with same specific <UUID> message and shared normalized caller ($1 vs $2).
+    t1 = normalize_trace(
+        "java.lang.IllegalStateException: Record 09a9025e-6c10-2eb0-8758-9da865c6beb5 already committed\n"
+        "\tat org.acme.app.Store.save(Store.kt:10)\n"
+        "\tat org.acme.app.Editor$onChange$1.invoke(Editor.kt:20)",
+        app_prefix="org.acme.app",
+    )
+    t2 = normalize_trace(
+        "java.lang.IllegalStateException: Record 11b2025e-6c10-2eb0-8758-9da865c6beb5 already committed\n"
+        "\tat org.acme.app.Repo.persist(Repo.kt:10)\n"
+        "\tat org.acme.app.Editor$onChange$2.invoke(Editor.kt:20)",
+        app_prefix="org.acme.app",
+    )
+    i1 = matcher.match(t1)
+    i2 = matcher.match(t2)
+    assert i1.issue_id == i2.issue_id
+    assert len(i1.fingerprints) == 2
+
+    # Same specific message, NO shared caller frame -> must NOT merge.
+    t3 = normalize_trace(
+        "java.lang.IllegalStateException: Record 22c3025e-6c10-2eb0-8758-9da865c6beb5 already committed\n"
+        "\tat org.acme.app.Other.run(Other.kt:1)\n"
+        "\tat org.acme.app.Screen.open(Screen.kt:2)",
+        app_prefix="org.acme.app",
+    )
+    i3 = matcher.match(t3)
+    assert i3.issue_id != i1.issue_id
+
+    # Now two existing issues share the same (exception, message) -> fallback disabled for it.
+    t4 = normalize_trace(
+        "java.lang.IllegalStateException: Record 33d4025e-6c10-2eb0-8758-9da865c6beb5 already committed\n"
+        "\tat org.acme.app.Another.exec(Another.kt:1)\n"
+        "\tat org.acme.app.Editor$onChange$3.invoke(Editor.kt:20)",
+        app_prefix="org.acme.app",
+    )
+    i4 = matcher.match(t4)
+    assert i4.issue_id not in (i1.issue_id, i3.issue_id)
+
+    # Distinct callers sharing only the top helper frame (not renamed) -> must NOT merge.
+    t5 = normalize_trace(
+        "java.lang.IllegalStateException: Item 44e5025e-6c10-2eb0-8758-9da865c6beb5 invalid\n"
+        "\tat org.acme.app.Helper.check(Helper.kt:5)\n"
+        "\tat org.acme.app.ScreenA.load(ScreenA.kt:10)",
+        app_prefix="org.acme.app",
+    )
+    t6 = normalize_trace(
+        "java.lang.IllegalStateException: Item 55f6025e-6c10-2eb0-8758-9da865c6beb5 invalid\n"
+        "\tat org.acme.app.Helper.check(Helper.kt:5)\n"
+        "\tat org.acme.app.ScreenB.save(ScreenB.kt:20)",
+        app_prefix="org.acme.app",
+    )
+    assert matcher.match(t5).issue_id != matcher.match(t6).issue_id
