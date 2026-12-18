@@ -37,8 +37,9 @@ Measured with `tracemalloc` enabled (which adds overhead vs. normal runtime; `cP
 
 | Reports | Issues | Time (s) | s / 1k | Peak MB | Notes |
 |---:|---:|---:|---:|---:|---|
-| 60,000 | 32 | 80.185 | 1.336 | 310.57 | Measured end-to-end (parse + normalize + match + SQLite) |
-| 600,000 | ~32 | ~802 (proj.) | ~1.336 | O(N) | Linear projection; streaming fix below makes memory O(1) |
+| 60,000 (before streaming) | 32 | 80.185 | 1.336 | 310.57 | Buffered all valid reports in memory |
+| 60,000 (after streaming) | 32 | 93.149 | 1.552 | **5.23** | **59× lower peak memory (O(1))** |
+| 600,000 | ~32 | ~931 (proj.) | ~1.552 | ~5 MB | Linear projection with streaming ingest |
 
 ### Matching Time Growth vs. Issue Count (1,000 worst-case similarity misses)
 
@@ -60,6 +61,6 @@ Exact fingerprint hits are `O(1)`; similarity fallback scans scale linearly `O(k
 | `re.Pattern.match` | 989,558 | 0.668 | 17% |
 | `normalizer.infer_app_prefix` | 1 | 0.430 | 11% |
 
-### Proposed Optimization for Very Large Files (600k+)
+### Applied Optimization: Streaming Ingest
 
-Currently `ingest_file()` buffers all `valid_results` in memory to infer `app_prefix` on the very first import, which drives the 310 MB peak at 60k reports. Inferring `app_prefix` from only the first ~500 valid reports and streaming the remainder directly into SQLite would keep peak memory flat (`O(1)`, a few MB) even for 600k+ report files, without changing grouping behavior.
+`ingest_file()` previously buffered all `valid_results` in memory to infer `app_prefix` on the first import, driving a 310.57 MB peak at 60k reports. It now buffers only the first `APP_PREFIX_SAMPLE_SIZE = 500` valid reports to infer `app_prefix`, stores it in `meta`, and streams all remaining reports directly into SQLite (`peak = 5.23 MB` at 60k reports). `reset()` clears `meta` so the next app's prefix is freshly inferred.
