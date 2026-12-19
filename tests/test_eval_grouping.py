@@ -116,3 +116,61 @@ def test_baseline_group_key() -> None:
     )
     assert baseline_group_key("java.io.IOException: closed") == "java.io.IOException|<no-frame>"
     assert baseline_group_key("") == "UNKNOWN|<no-frame>"
+
+
+def test_missing_predictions_treated_as_singletons() -> None:
+    true = {"r1": "A", "r2": "A", "r3": "B"}
+    pred = {"r1": "g1", "r3": "g2"}  # r2 missing from predictions
+
+    m = score_grouping(true, pred)
+    assert m.num_reports == 3
+    assert m.num_predicted_issues == 3
+    assert math.isclose(m.precision, 0.0)
+    assert math.isclose(m.recall, 0.0)
+    assert math.isclose(m.f1, 0.0)
+    assert math.isclose(m.ari, 0.0)
+    assert {s.true_issue for s in m.splits} == {"A"}
+
+
+def test_extra_predictions_not_in_true_labels_are_ignored() -> None:
+    true = {"r1": "A", "r2": "A"}
+    pred = {"r1": "g1", "r2": "g1", "r_extra": "g1"}
+
+    m = score_grouping(true, pred)
+    assert m.num_reports == 2
+    assert math.isclose(m.precision, 1.0)
+    assert math.isclose(m.recall, 1.0)
+    assert math.isclose(m.f1, 1.0)
+    assert math.isclose(m.ari, 1.0)
+
+
+def test_singleton_and_degenerate_edge_cases() -> None:
+    # Single report (0 pairs)
+    m_one = score_grouping({"r1": "A"}, {"r1": "g1"})
+    assert m_one.num_reports == 1
+    assert math.isclose(m_one.precision, 1.0)
+    assert math.isclose(m_one.recall, 1.0)
+    assert math.isclose(m_one.f1, 1.0)
+    assert math.isclose(m_one.ari, 1.0)
+
+    # All true singletons & all predicted singletons
+    m_sing = score_grouping({"r1": "A", "r2": "B", "r3": "C"}, {"r1": "p1", "r2": "p2", "r3": "p3"})
+    assert math.isclose(m_sing.precision, 1.0)
+    assert math.isclose(m_sing.recall, 1.0)
+    assert math.isclose(m_sing.f1, 1.0)
+    assert math.isclose(m_sing.ari, 1.0)
+
+    # All true singletons vs all predicted in one group
+    m_over = score_grouping({"r1": "A", "r2": "B", "r3": "C"}, {"r1": "g", "r2": "g", "r3": "g"})
+    assert math.isclose(m_over.precision, 0.0)
+    assert math.isclose(m_over.recall, 0.0)
+    assert math.isclose(m_over.f1, 0.0)
+    assert math.isclose(m_over.ari, 0.0)
+    assert len(m_over.merges) == 1
+
+    # Everything in one true issue and one predicted group (denom == 0)
+    m_all = score_grouping({"r1": "A", "r2": "A", "r3": "A"}, {"r1": "g", "r2": "g", "r3": "g"})
+    assert math.isclose(m_all.precision, 1.0)
+    assert math.isclose(m_all.recall, 1.0)
+    assert math.isclose(m_all.f1, 1.0)
+    assert math.isclose(m_all.ari, 1.0)
