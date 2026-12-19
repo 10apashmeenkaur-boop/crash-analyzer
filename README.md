@@ -1,96 +1,102 @@
-crashcat 
+# crashcat
 
-A Python 3.11+ command-line tool that parses, groups, stores and ranks crash reports across weekly files. It uses only the standard library (sqlite3, argparse). 
+A Python 3.11+ command-line tool that parses, groups, stores, and ranks crash reports using only the standard library (`sqlite3`, `argparse`).
 
-Tested on Windows 11 with Python 3.14.5rc1 [and 3.12.x, add this line only if you ran the tests on 3.12]. 
+- Demo video: DEMO_VIDEO_URL_TODO
+- Tested on: **Windows 11** with **Python 3.14.5rc1**
 
-Demo video: <PASTE LINK HERE> 
+## Prerequisites
 
-Prerequisites 
+- **Python 3.11+** on your `PATH`
+- **Git**
 
-Python 3.11 or newer (python.org; tick "Add Python to PATH" when installing) 
+## Setup
 
-Git 
+The crash dataset is not committed to this repository (`data/` is in `.gitignore`). After cloning, create a `data/` folder inside `crash-categoriser/` and copy the provided dataset files (`labelled-sample.txt`, `reports-week1.txt`, `reports-week2.txt`, `reports-week3.txt`, `reports-week4.txt`) into it.
 
-Setup (Windows PowerShell) 
+### Windows PowerShell
 
-git clone <repo-url> 
-cd crash-categoriser 
- 
-python -m venv .venv 
-.\.venv\Scripts\Activate.ps1 
-pip install -e ".[dev]" 
+```powershell
+cd crash-categoriser
+mkdir data
+# Copy labelled-sample.txt and reports-week1.txt .. reports-week4.txt into .\data\
 
-If PowerShell blocks Activate.ps1, run Set-ExecutionPolicy -Scope Process Bypass and try again, or use ..venv\Scripts\activate.bat in Command Prompt. 
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+```
 
-Create a data folder and copy the five dataset files into it (data/ is not in the repository): 
+### macOS / Linux
 
-mkdir data 
- 
-data\reports-week1.txt 
-data\reports-week2.txt 
-data\reports-week3.txt 
-data\reports-week4.txt 
-data\labelled-sample.txt 
+```bash
+cd crash-categoriser
+mkdir -p data
+# Copy labelled-sample.txt and reports-week1.txt .. reports-week4.txt into ./data/
 
-Usage 
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+```
 
-Process the weekly files in order. Each import prints a file summary (added, duplicates, invalid), the number of issues per status, and the ranked issue list. 
+*(Use `pip install -e .` if you do not need `pytest`.)*
 
-crashcat reset 
-crashcat import data\reports-week1.txt 
-crashcat import data\reports-week2.txt 
-crashcat import data\reports-week3.txt 
-crashcat import data\reports-week4.txt 
+## Usage
 
-Look at the results: 
+By default, state is stored in `crashcat.db` in the current working directory. Pass `--db <path>` before any subcommand to use a different database file, and run `crashcat reset` before importing a different application's dataset.
 
-crashcat issues              (top 20; add --all for every issue) 
-crashcat show ISS-0005       (title, status, stats, example stack trace) 
-crashcat show ISS-0007 
-crashcat reports ISS-0036 --limit 5 
+### Windows PowerShell
 
-If crashcat is not recognised, the virtual environment is not active, or you can use python -m crashcat instead. 
+```powershell
+crashcat reset
+crashcat import data\reports-week1.txt
+crashcat import data\reports-week2.txt
+crashcat import data\reports-week3.txt
+crashcat import data\reports-week4.txt
 
-Database 
+crashcat issues
+crashcat issues --all
+crashcat show ISS-0005
+crashcat show ISS-0007
+crashcat reports ISS-0036 --limit 5
+```
 
-State is saved in crashcat.db in the current folder, so it survives restarts. 
+### macOS / Linux
 
---db <path> before a command uses another database file, for example crashcat --db other.db issues. 
+```bash
+crashcat reset
+crashcat import data/reports-week1.txt
+crashcat import data/reports-week2.txt
+crashcat import data/reports-week3.txt
+crashcat import data/reports-week4.txt
 
-Run crashcat reset before importing a different app's data. It clears the issues, seen report IDs and the inferred app package. 
+crashcat issues
+crashcat issues --all
+crashcat show ISS-0005
+crashcat show ISS-0007
+crashcat reports ISS-0036 --limit 5
+```
 
-Tests, evaluation and benchmarks 
+## Tests, Evaluation, and Benchmarks
 
-python -m pytest 
-python eval\eval_grouping.py 
-python eval\eval_grouping.py --holdout --seed 42 
-python eval\perturbation_report.py 
-python eval\integrity_check.py 
-python <PATH TO BENCHMARK SCRIPT> 
+```bash
+python -m pytest -q
+python eval/eval_grouping.py
+python eval/eval_grouping.py --holdout --seed 42
+python eval/perturbation_report.py
+python eval/integrity_check.py
+python eval/benchmark.py --n 60000
+```
 
-eval_grouping.py, integrity_check.py and the accuracy test need data\labelled-sample.txt and the weekly files in `data`. [If the accuracy test skips when the file is missing, say so here.] 
+## Assumptions
 
-Assumptions 
+- **Valid report:** starts with `=== report <ID> ===` (non-empty ID), has a real ISO-8601 datetime `time`, non-empty `release` and `device`, `crashed` equal to `yes`/`no`, and a non-empty, non-HTML stack trace. `user` is optional (shown as `-`).
+- **Duplicate:** a valid report whose ID was already imported. The first valid copy wins; invalid copies never mark an ID as seen.
+- **Present in a file:** an issue is present in an import only if it has at least one valid, non-duplicate report in that file.
+- **Lifecycle statuses:** `new`, `ongoing`, `back`, and `quiet` follow import processing order (`import_seq`), not file names. An empty file or a file with zero new valid reports (e.g. re-importing an already-seen file) does **not** advance the active window or change any status.
+- **Timestamps:** ISO-8601 datetimes accept `T` or space separators and `Z` or `±hh:mm` offsets (naive values are treated as UTC). Stored times are normalized to UTC so `first_seen` and `last_seen` sort chronologically.
+- **Ranking:** active issues sort before `quiet` issues, ordered by distinct non-null users in the current file, crashed reports in the current file, total reports in the current file, cumulative distinct users, and `issue_id`.
+- **Package inference:** the app package prefix is never hard-coded; it is inferred once per database from the first 500 valid reports (longest prefix of at least 2 segments covering ~80% of traces) and cleared by `crashcat reset`.
 
-Valid report: has a === report <ID> === header with a non-empty ID, a real ISO-8601 time, non-empty release and device, crashed of yes or no, and a non-empty stack trace that is not an HTML error page. user is optional and shown as -. 
+## AI Usage
 
-Duplicate: a valid report whose ID was already imported, in this file or an earlier one. The first valid copy wins. Invalid copies never mark an ID as seen. 
-
-Present in a file: an issue is present only if it has at least one valid, non-duplicate report in that file. Re-importing a file adds nothing and changes no status. 
-
-Previous file: statuses (new, ongoing, back, quiet) follow the order files were imported, not their names. 
-
-App code: the app's package is inferred from the first 500 valid reports, never hard-coded. 
-
-Ranking: distinct users in the latest file first, then crashed reports, total reports and cumulative users. Quiet issues rank last. 
-
-How I used AI tools 
-
-I built this project using the Antigravity coding agent for the code. I planned the overall approach, broke the work into smaller steps and gave the agent instructions for each stage. I used AI to write the architecture, evaluation, implementation, and documentation. 
-
-I ran the tests and evaluation scripts myself and checked whether the results were reasonable and consistent . I caught a few issues along the way, including a real refactor being incorrectly split into two separate issues, incorrect numbers in my design notes, and a word count that didn't match the actual documentation. 
-
-I also evaluated different approaches and decided which ones to keep or reject based on their results. I rejected weighted similarity because it was causing incorrect matches. 
-
-Overall, AI helped with a significant part of the coding and writing, while I handled the planning, direction, testing, validation and most of the  technical decisions. 
+AUTHOR_TO_WRITE
