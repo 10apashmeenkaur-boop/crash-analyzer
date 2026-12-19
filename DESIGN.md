@@ -1,66 +1,58 @@
-# Design Notes
+# Design
 
-## Goals
+## 1. Same issue
 
-- Work on any application's crash reports (never hard-code app names, package prefixes, or issue IDs).
-- Never crash on malformed, truncated, binary, or empty input.
-- Use Python 3.11+ standard library (`sqlite3`, `argparse`, `hashlib`, `re`, `datetime`) at runtime; `pytest` for tests.
-- Keep code clear, modular, and simple.
+**Chose.** Reports reduce to their deepest `Caused by:` root cause (ignoring `Suppressed:`), a cleaned message with volatile tokens replaced (`<URL>`, `<UUID>`, `<PATH>`, `<HEX>`, `#<HEX>`, `{<HEX>`, `@<HEX>`, `'<STR>'`, `"<STR>"`, `<NUM>`), and normalized app frames (no line numbers, `$1`/`$2` → `$N`, repeating cycles collapsed). The app prefix is inferred from the first 500 valid reports. Matching checks:
 
-## Architecture
+1. Exact SHA-256 fingerprint (root exception, cleaned message, top 5 app frames).
+2. Jaccard similarity over `class.method` app frames (`SIMILARITY_THRESHOLD = 0.5`).
+3. Same exception and message with equal method-name sequence or method Jaccard `>= 0.8`.
+4. `<UUID>`-gated fallback: one existing issue for that exception+message, changed top frame, and shared caller frame.
 
-1. **Parser** (`src/crashcat/parser.py`): Tolerant streaming parser (`iter_reports`, `parse_file`, `parse_text`). Validates report ID, ISO-8601 datetime, `release`, `device`, `crashed` (`yes`/`no`), and non-empty, non-HTML stack trace. `user` is optional. The first valid copy of a report ID wins; invalid copies never mark an ID as seen.
-2. **Normalizer** (`src/crashcat/normalizer.py`): Extracts the deepest `Caused by:` root cause (ignoring `Suppressed:`), collapses repeated frame cycles (`StackOverflowError`), strips line numbers, normalizes anonymous/lambda class numbers (`$1` → `$N`), cleans volatile message values (`<URL>`, `<UUID>`, `<PATH>`, `<HEX>`, `#<HEX>`, `{<HEX>`, `@<HEX>`, `'<STR>'`, `"<STR>"`, `<NUM>`), and separates framework/library frames from app frames using generic prefixes plus `infer_app_prefix(...)`.
-3. **Fingerprinting & Titles** (`src/crashcat/fingerprint.py`): Deterministic 16-char SHA-256 hash over root exception, cleaned message, and top 5 app frames (falling back to framework frames if none exist). Titles start with the root-cause exception and always end with `in Class.method` (first-seen title stays stable).
-4. **Matcher** (`src/crashcat/matcher.py`): Assigns permanent sequential IDs (`ISS-0001`, …) and stores all fingerprint variants. Never merges issues after creation. Matching order:
-   1. Exact fingerprint hit.
-   2. Jaccard similarity over unique `class.method` app frames (`SIMILARITY_THRESHOLD = 0.5`), same root exception.
-   3. Gated method-name fallback: same root exception and same cleaned message, equal ordered method-name sequence or method Jaccard `>= 0.8`.
-   4. Gated specific-message fallback: `(root_exception, cleaned_message)` belongs to only one existing issue, message contains `<UUID>`, top app frame changed, and at least one normalized caller frame is shared.
-5. **Storage & Lifecycle** (`src/crashcat/repository.py`, `status.py`, `ranking.py`): SQLite schema with `meta`, `imports` (by processing order `import_seq`), `issues`, `fingerprints` (indexed via `idx_fingerprints_issue_id`), and `reports`. Restores matcher state across restarts. Statuses (`new`, `ongoing`, `back`, `quiet`) only advance on imports with `valid_count > 0`. Cumulative totals are computed via SQL.
-6. **CLI** (`src/crashcat/cli.py`): `argparse` commands `import`, `issues`, `show` (example stack trace from latest release, ties by latest report time, capped at 40 lines), `reports [--limit]`, and `reset`, with global `--db`.
+**Rejected.** Baseline `exception + top frame` merged unrelated callers and split on framework frames. Weighted similarity (`0.45` crash-site + `0.30` message + `0.25` rest) added 3 merges (`F1 0.9290` at `0.5`, `0.9050` at `0.6`). An unrestricted specific-message fallback caused 3 false merges on generic helper frames.
 
-## Scale Measurements
+**Evidence.** On `data/labelled-sample.txt` (500 reports, 37 issues), F1 rose from `0.9021` to `0.9911` with 0 merges (at `0.5`; `0.4` had 1 merge, `0.6` gave `0.9888`), and synthetic `io.aurora.billing` achieved 0 merges (`F1 >= 0.99`). Limitation: the sample is small and `0.5` was tuned on it (holdout `F1 0.9994` is not truly unseen).
 
-Measured with `tracemalloc` enabled (which adds overhead vs. normal runtime; `cProfile` on week 1 ran in **3.85 s** total).
+| Configuration | Issues | F1 | ARI | Merges |
+|---|---:|---:|---:|---:|
+| Baseline (`exception + top frame`) | 36 | 0.9021 | 0.8966 | 4 |
+| Without similarity matching | 56 | 0.9139 | 0.9093 | 0 |
+| Without message cleaning | 71 | 0.9728 | 0.9712 | 0 |
+| With line numbers | 50 | 0.9770 | 0.9757 | 0 |
+| Full `crashcat` matcher | 39 | 0.9911 | 0.9906 | 0 |
 
-### Weekly File Imports (Sequential, SQLite)
-
-| File | Added | Issues | Time (s) | s / 1k | Peak MB |
-|---|---:|---:|---:|---:|---:|
-| `reports-week1.txt` | 5,525 | 39 | 8.664 | 1.568 | 33.05 |
-| `reports-week2.txt` | 6,275 | 42 | 6.849 | 1.091 | 37.29 |
-| `reports-week3.txt` | 6,272 | 43 | 8.858 | 1.412 | 39.51 |
-| `reports-week4.txt` | 6,338 | 43 | 9.615 | 1.517 | 43.59 |
-
-### Synthetic Scale
-
-| Reports | Issues | Time (s) | s / 1k | Peak MB | Notes |
-|---:|---:|---:|---:|---:|---|
-| 60,000 (before streaming) | 32 | 80.185 | 1.336 | 310.57 | Buffered all valid reports in memory |
-| 60,000 (after streaming) | 32 | 93.149 | 1.552 | **5.23** | **59× lower peak memory (O(1))** |
-| 600,000 | ~32 | ~931 (proj.) | ~1.552 | ~5 MB | Linear projection with streaming ingest |
-
-### Matching Time Growth vs. Issue Count (1,000 worst-case similarity misses)
-
-| Issues (same root exception) | Total (s) | ms / lookup |
-|---:|---:|---:|
-| 50 | 0.0828 | 0.0828 |
-| 200 | 0.3544 | 0.3544 |
-| 500 | 0.9033 | 0.9033 |
-
-Exact fingerprint hits are `O(1)`; similarity fallback scans scale linearly `O(k)` with the number of existing issues sharing the same root exception.
-
-### Profile Top 5 Functions (`reports-week1.txt`, `cProfile`: 3.85 s total)
-
-| Function | `ncalls` | `cumtime` (s) | % of ingest |
+| Perturbation (40% of reports) | OFF F1 | ON F1 | Merges |
 |---|---:|---:|---:|
-| `normalizer.normalize_trace` | 5,525 | 2.117 | 55% |
-| `normalizer.parse_exception_chain` | 5,525 | 1.568 | 41% |
-| `parser.parse_file` / `iter_reports` | 5,599 | 0.930 | 24% |
-| `re.Pattern.match` | 989,558 | 0.668 | 17% |
-| `normalizer.infer_app_prefix` | 1 | 0.430 | 11% |
+| All app classes renamed | 0.6936 | 0.9418 | 0 |
+| Move 1 method | 0.8018 | 0.9650 | 0 |
+| Rename 1 class | 0.7644 | 0.9463 | 0 |
+| Rename 1 method | 0.8018 | 0.8080 | 0 |
 
-### Applied Optimization: Streaming Ingest
+## 2. Importance
 
-`ingest_file()` previously buffered all `valid_results` in memory to infer `app_prefix` on the first import, driving a 310.57 MB peak at 60k reports. It now buffers only the first `APP_PREFIX_SAMPLE_SIZE = 500` valid reports to infer `app_prefix`, stores it in `meta`, and streams all remaining reports directly into SQLite (`peak = 5.23 MB` at 60k reports). `reset()` clears `meta` so the next app's prefix is freshly inferred.
+**Chose.** Active issues precede `quiet` issues, ordered by: (1) current-file distinct non-null users, (2) current-file crashed reports, (3) current-file reports, (4) cumulative distinct users, and (5) `issue_id`. Missing users count toward reports and crashes only.
+
+**Rejected.** Cumulative counts let old bugs hide new regressions. Weighted scores rely on arbitrary constants that are hard to explain.
+
+**Evidence.** Week 2's 262-user tie resolved via crashes (`ISS-0034`: 273 crashed vs. `ISS-0007`: 0). Limitation: ranking reflects the latest import window, not rolling calendar days.
+
+## 3. Identity
+
+**Chose.** Issues get permanent monotonic IDs (`ISS-0001`, …) in SQLite. When a new release moves or renames code, reports try (1) exact fingerprint, (2) `class.method` Jaccard `0.5`, (3) method-name fallback, and (4) `<UUID>`-gated rule; a match attaches the new fingerprint variant to the existing issue (`idx_fingerprints_issue_id`) without changing its ID or first-seen title, while `crashcat show` pulls the latest release's trace.
+
+**Rejected.** Content-hash IDs break when refactors shift fingerprints. Retroactive merging rewrites historical IDs.
+
+**Evidence.** Real-data `ISS-0007` (week 1, `4.1.0`: 109, `4.2.0`: 116; week 2, `4.2.0`: 126) absorbed refactored `ISS-0042` (`DraftRepository.persistDraft`, `$2`, week 2 `4.3.0`: 149; week 3 `4.3.0`: 100, `4.4.0`: 120; week 4 `4.4.0`: 247) into 967 total reports. Limitation: a rename with a non-unique message is not caught.
+
+## 4. Scale
+
+**Chose.** `ingest_file()` buffers only the first 500 valid reports to infer `app_prefix`, then streams remaining reports into SQLite inside one transaction.
+
+**Rejected.** Buffering every valid report before inserting caused `O(N)` peak traced memory.
+
+**Evidence.** Streaming cut 60,000-report peak traced memory 59× (`310.57 MB` → `5.23 MB`, `93.149 s`, `1.552 s/1k`); best weekly run was `1.091 s/1k` (`reports-week2.txt`). At 1,000× (~6,000,000 reports/week), runtime is *projected* at `~9,312 s` (~2.6 hours at `1.552 s/1k`). Limitation: normalization CPU time (`normalize_trace` led `cProfile` at `2.117 s` of `3.85 s`) and database size from storing full stack traces and every report row break first; fixes are parallel parsing, storing trimmed traces, and an index from root exception to candidate issues.
+
+| 60,000 reports | Time (s) | s/1k | Peak traced MB |
+|---|---:|---:|---:|
+| Before streaming | 80.185 | 1.336 | 310.57 |
+| After streaming | 93.149 | 1.552 | 5.23 |
