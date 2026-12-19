@@ -161,8 +161,8 @@ class IssueMatcher:
                 best_issue.report_count += 1
                 return best_issue
 
-        # 3. Gated method-name fallback (same root exception AND same cleaned message)
-        if self.use_method_fallback and trace.app_frames:
+        # 3. Gated method-name fallback (same root exception AND same non-empty cleaned message)
+        if self.use_method_fallback and trace.app_frames and trace.cleaned_message:
             trace_methods = _method_sequence(trace.app_frames)
             best_fallback: Issue | None = None
             best_fallback_score = 0.0

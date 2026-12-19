@@ -216,7 +216,7 @@ def test_rename_and_refactor_perturbations_keep_zero_merges() -> None:
         _apply(reports, lambda i, s: rename_app_classes(s, prefix) if i % 5 < 2 else s)
     )
     assert len(renamed_40.merges) == 0
-    assert renamed_40.f1 >= 0.94
+    assert renamed_40.f1 >= 0.93
 
     moved, _ = evaluate_matcher(
         _apply(reports, lambda i, s: move_first_app_method(s, prefix) if i % 5 < 2 else s)

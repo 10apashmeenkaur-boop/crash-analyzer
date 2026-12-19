@@ -18,8 +18,8 @@ Unperturbed (full)                           39  1.0000  0.9824  0.9911  0.9906 
 Unperturbed (holdout, seed=42)               19  1.0000  0.9988  0.9994  0.9993      1      0
 Line numbers shifted (+17)                   39  1.0000  0.9824  0.9911  0.9906      2      0
 Every 3rd wrapped in Caused by               39  1.0000  0.9824  0.9911  0.9906      2      0
-40% all app classes renamed                  46  1.0000  0.8899  0.9418  0.9385      7      0
-40% move 1 method to another class           43  1.0000  0.9324  0.9650  0.9630      6      0
-40% rename 1 class in stack                  44  1.0000  0.8980  0.9463  0.9433      7      0
+40% all app classes renamed                  49  1.0000  0.8786  0.9354  0.9319      9      0
+40% move 1 method to another class           45  1.0000  0.9250  0.9611  0.9589      7      0
+40% rename 1 class in stack                  46  1.0000  0.8906  0.9422  0.9390      8      0
 40% rename 1 method in stack                 62  1.0000  0.6778  0.8080  0.7990     24      0
-Combined (lines + wrap + 40% rename)         46  1.0000  0.8899  0.9418  0.9385      7      0
+Combined (lines + wrap + 40% rename)         49  1.0000  0.8786  0.9354  0.9319      9      0
