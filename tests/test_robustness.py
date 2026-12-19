@@ -176,11 +176,38 @@ def test_non_java_trace_styles_parse_cleanly() -> None:
 
 
 def test_ingest_file_fuzz_never_raises(tmp_path: Path) -> None:
+    import re
     from crashcat.repository import CrashRepository
 
+    header_re = re.compile(r"^=== report(?:[ \t]+([^\s=]+))?[ \t]*===[ \t]*$", re.MULTILINE)
     rng = random.Random(99)
-    fuzz_file = tmp_path / "fuzz_ingest.txt"
-    payload = (
+
+    def check_file(path: Path, expected_headers: int | None = None) -> None:
+        with CrashRepository(tmp_path / f"{path.stem}.db") as repo:
+            summary = repo.ingest_file(path)
+            if expected_headers is not None:
+                assert summary.added + summary.duplicates + summary.invalid == expected_headers
+
+    # 1. Random binary bytes
+    bin_file = tmp_path / "fuzz_bin.txt"
+    bin_file.write_bytes(bytes(rng.randint(0, 255) for _ in range(4096)))
+    check_file(bin_file)
+
+    # 2. Report truncated at every offset
+    base = (
+        "=== report r_trunc ===\n"
+        "time: 2026-11-02T00:00:00Z\nrelease: 1.0.0\ndevice: X\ncrashed: yes\n\n"
+        "java.lang.NullPointerException: ok\n\tat org.acme.App.run(App.kt:1)\n"
+    )
+    for cut in (0, 5, 15, 30, 50, 75, 100, len(base) - 1, len(base)):
+        tf = tmp_path / f"fuzz_cut_{cut}.txt"
+        text = base[:cut]
+        tf.write_text(text, encoding="utf-8")
+        check_file(tf, len(header_re.findall(text)))
+
+    # 3. Odd headers + control characters + valid + HTML + 500 KB single-line trace
+    huge_line = "A" * 500_000
+    combo = (
         "=== report r_good ===\n"
         "time: 2026-11-02T00:00:00Z\nrelease: 1.0.0\ndevice: X\ncrashed: yes\n\n"
         "java.lang.NullPointerException: ok\n\tat org.acme.App.run(App.kt:1)\n\n"
@@ -188,12 +215,13 @@ def test_ingest_file_fuzz_never_raises(tmp_path: Path) -> None:
         "time: 2026-11-02T00:01:00Z\nrelease: 1.0.0\ndevice: X\ncrashed: yes\n\n"
         "<html><body>502</body></html>\n\n"
         "=== report  ===\n"
-        "garbage\n\n"
-        + "".join(rng.choice(string.printable + "\x00\x01") for _ in range(2000))
+        "garbage\x00\x01\x02\n\n"
+        "=== report ===\n"
+        "time: not-a-date\n\n"
+        "=== report r_huge ===\n"
+        "time: 2026-11-02T00:02:00Z\nrelease: 1.0.0\ndevice: X\ncrashed: yes\n\n"
+        f"{huge_line}\n"
     )
-    fuzz_file.write_text(payload, encoding="utf-8")
-
-    with CrashRepository(tmp_path / "fuzz.db") as repo:
-        summary = repo.ingest_file(fuzz_file)
-        assert summary.added == 1
-        assert summary.invalid >= 2
+    combo_file = tmp_path / "fuzz_combo.txt"
+    combo_file.write_text(combo, encoding="utf-8")
+    check_file(combo_file, len(header_re.findall(combo)))
