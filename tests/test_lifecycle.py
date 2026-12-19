@@ -314,3 +314,70 @@ def test_mixed_timestamp_formats_normalise_to_utc(tmp_path: Path) -> None:
         assert len(ranked) == 1
         assert ranked[0].first_seen == "2026-11-01T08:30:00Z"
         assert ranked[0].last_seen == "2026-11-01T11:00:00Z"
+
+
+def test_processing_error_does_not_mark_id_seen_in_same_file(tmp_path: Path, monkeypatch) -> None:
+    import crashcat.repository as repo_mod
+
+    db = tmp_path / "retry.db"
+    f = tmp_path / "retry.txt"
+    f.write_text(
+        "\n".join(
+            [
+                _fmt("r_retry", "2026-11-01T10:00:00Z", "1.0.0", "u1", "yes", STACK_B),
+                _fmt("r_retry", "2026-11-01T10:01:00Z", "1.0.0", "u1", "yes", STACK_A),
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    real_normalize = repo_mod.normalize_trace
+
+    def fail_first_only(stack_trace: str, *, app_prefix: str | None = None):
+        if "beta failed" in stack_trace:
+            raise RuntimeError("boom")
+        return real_normalize(stack_trace, app_prefix=app_prefix)
+
+    monkeypatch.setattr(repo_mod, "normalize_trace", fail_first_only)
+
+    with CrashRepository(db) as repo:
+        summary = repo.ingest_file(f)
+        assert summary.added == 1
+        assert summary.invalid == 1
+        assert summary.duplicates == 0
+        assert repo.load_seen_ids() == {"r_retry"}
+
+
+def test_ingest_peak_memory_does_not_grow_with_report_count(tmp_path: Path) -> None:
+    import random
+    import tracemalloc
+    from synthetic import SPECS, _format_stack
+
+    rng = random.Random(5)
+    peaks: dict[int, float] = {}
+    for target in (2_000, 10_000):
+        out_path = tmp_path / f"stream_{target}.txt"
+        with out_path.open("w", encoding="utf-8") as fh:
+            for i in range(target):
+                spec = SPECS[i % len(SPECS)]
+                stack = _format_stack(spec, rng, use_renamed=(i % 10 >= 6))
+                fh.write(
+                    f"=== report m_{i:06d} ===\n"
+                    f"time: 2026-10-01T12:00:00Z\n"
+                    f"release: 2.0.0\n"
+                    f"user: u_{i % 500}\n"
+                    f"device: Linux\n"
+                    f"crashed: yes\n\n"
+                    f"{stack}\n\n"
+                )
+
+        with CrashRepository(tmp_path / f"mem_{target}.db") as repo:
+            tracemalloc.start()
+            s = repo.ingest_file(out_path)
+            _, peak = tracemalloc.get_traced_memory()
+            tracemalloc.stop()
+            assert s.added == target
+            peaks[target] = peak / (1024 * 1024)
+
+    # 5x more reports must NOT grow peak traced memory linearly.
+    assert peaks[10_000] < peaks[2_000] + 0.5

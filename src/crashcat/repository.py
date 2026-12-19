@@ -180,12 +180,13 @@ class CrashRepository:
     def ingest_file(self, path: str | Path) -> ImportSummary:
         """Stream-parse, match, and persist a crash report file in one transaction.
 
-        If ``app_prefix`` has not been inferred yet, buffers only the first
-        ``APP_PREFIX_SAMPLE_SIZE`` valid reports to infer it, then streams all
-        remaining reports directly into SQLite (O(1) memory).
+        Deduplicates against SQLite's ``reports.report_id`` PRIMARY KEY index
+        instead of loading all seen report IDs into memory, keeping RAM flat
+        with respect to report count (``O(#issues + #fingerprints)``).
+        If ``app_prefix`` has not been inferred yet, buffers at most
+        ``APP_PREFIX_SAMPLE_SIZE`` valid reports once to infer it.
         """
         file_path = Path(path)
-        seen_ids = self.load_seen_ids()
         matcher = self.load_matcher()
         existing_issue_ids = {i.issue_id for i in matcher.issues}
         existing_fps: dict[str, str] = {
@@ -193,11 +194,21 @@ class CrashRepository:
         }
 
         app_prefix = self.get_meta("app_prefix")
+        prefix_attempted = app_prefix is not None
         imported_at = datetime.now(timezone.utc).isoformat()
         added = 0
         duplicate_count = 0
         invalid_count = 0
         sample_buffer: list[ParseResult] = []
+
+        def _is_duplicate_in_db(report_id: str) -> bool:
+            return (
+                self.conn.execute(
+                    "SELECT 1 FROM reports WHERE report_id = ? LIMIT 1",
+                    (report_id,),
+                ).fetchone()
+                is not None
+            )
 
         with self.conn:
             cur = self.conn.execute(
@@ -208,12 +219,16 @@ class CrashRepository:
             import_seq = int(cur.lastrowid)
 
             def _persist_report(r: ParseResult) -> None:
-                nonlocal added, invalid_count
+                nonlocal added, duplicate_count, invalid_count
                 assert r.report_id is not None
                 assert r.time is not None
                 assert r.release is not None
                 assert r.device is not None
                 assert r.crashed is not None
+
+                if _is_duplicate_in_db(r.report_id):
+                    duplicate_count += 1
+                    return
 
                 try:
                     trace = normalize_trace(r.stack_trace, app_prefix=app_prefix)
@@ -273,8 +288,9 @@ class CrashRepository:
                 added += 1
 
             def _flush_sample_and_infer_prefix() -> None:
-                nonlocal app_prefix
-                if app_prefix is None and sample_buffer:
+                nonlocal app_prefix, prefix_attempted
+                if not prefix_attempted and sample_buffer:
+                    prefix_attempted = True
                     app_prefix = infer_app_prefix(r.stack_trace for r in sample_buffer)
                     if app_prefix is not None:
                         self.set_meta("app_prefix", app_prefix)
@@ -282,7 +298,7 @@ class CrashRepository:
                     _persist_report(buffered)
                 sample_buffer.clear()
 
-            for result in parse_file(file_path, seen_ids=seen_ids):
+            for result in parse_file(file_path, track_seen=False):
                 if result.status == "duplicate":
                     duplicate_count += 1
                     continue
@@ -290,7 +306,11 @@ class CrashRepository:
                     invalid_count += 1
                     continue
 
-                if app_prefix is None:
+                assert result.report_id is not None
+                if not prefix_attempted:
+                    if _is_duplicate_in_db(result.report_id):
+                        duplicate_count += 1
+                        continue
                     sample_buffer.append(result)
                     if len(sample_buffer) >= APP_PREFIX_SAMPLE_SIZE:
                         _flush_sample_and_infer_prefix()

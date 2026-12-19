@@ -119,7 +119,7 @@ def _is_valid_stack_trace(body_lines: list[str]) -> tuple[bool, str, str | None]
 def _evaluate_block(
     report_id: str | None,
     lines: list[str],
-    seen_ids: set[str],
+    seen_ids: set[str] | None,
     *,
     source_file: str | None,
     line_number: int,
@@ -200,24 +200,24 @@ def _evaluate_block(
         )
 
     assert report_id is not None  # guaranteed by checks above
-    if report_id in seen_ids:
-        return ParseResult(
-            status="duplicate",
-            report_id=report_id,
-            time=parsed_time,
-            release=release,
-            user=user,
-            device=device,
-            crashed=crashed,
-            issue_id=issue_id,
-            stack_trace=stack_trace,
-            raw_lines=raw,
-            reason="duplicate report id",
-            source_file=source_file,
-            line_number=line_number,
-        )
-
-    seen_ids.add(report_id)
+    if seen_ids is not None:
+        if report_id in seen_ids:
+            return ParseResult(
+                status="duplicate",
+                report_id=report_id,
+                time=parsed_time,
+                release=release,
+                user=user,
+                device=device,
+                crashed=crashed,
+                issue_id=issue_id,
+                stack_trace=stack_trace,
+                raw_lines=raw,
+                reason="duplicate report id",
+                source_file=source_file,
+                line_number=line_number,
+            )
+        seen_ids.add(report_id)
     return ParseResult(
         status="valid",
         report_id=report_id,
@@ -240,14 +240,21 @@ def iter_reports(
     seen_ids: set[str] | None = None,
     *,
     source_file: str | None = None,
+    track_seen: bool = True,
 ) -> Iterator[ParseResult]:
     """Stream-parse crash reports from a text stream.
 
     Never raises on malformed report content. Invalid reports do not add their
-    ID to ``seen_ids``.
+    ID to ``seen_ids``. Pass ``track_seen=False`` to skip in-memory duplicate
+    tracking when the caller deduplicates against persistent storage.
     """
-    if seen_ids is None:
-        seen_ids = set()
+    active_seen: set[str] | None
+    if not track_seen:
+        active_seen = None
+    elif seen_ids is None:
+        active_seen = set()
+    else:
+        active_seen = seen_ids
 
     current_id: str | None = None
     current_lines: list[str] = []
@@ -262,7 +269,7 @@ def iter_reports(
                 yield _evaluate_block(
                     current_id,
                     current_lines,
-                    seen_ids,
+                    active_seen,
                     source_file=source_file,
                     line_number=current_start_line,
                 )
@@ -277,7 +284,7 @@ def iter_reports(
         yield _evaluate_block(
             current_id,
             current_lines,
-            seen_ids,
+            active_seen,
             source_file=source_file,
             line_number=current_start_line,
         )
@@ -286,11 +293,18 @@ def iter_reports(
 def parse_file(
     path: str | Path,
     seen_ids: set[str] | None = None,
+    *,
+    track_seen: bool = True,
 ) -> Iterator[ParseResult]:
     """Stream-parse a crash report file safely (handles UTF-8 BOM and bad bytes)."""
     file_path = Path(path)
     with file_path.open("r", encoding="utf-8-sig", errors="replace") as handle:
-        yield from iter_reports(handle, seen_ids=seen_ids, source_file=str(file_path))
+        yield from iter_reports(
+            handle,
+            seen_ids=seen_ids,
+            source_file=str(file_path),
+            track_seen=track_seen,
+        )
 
 
 def parse_text(
