@@ -340,6 +340,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_DB,
         help="Path to SQLite database (default: crashcat.db).",
     )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="Re-raise unexpected exceptions with full traceback.",
+    )
 
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -373,5 +378,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return int(args.func(args))
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        if args.debug:
+            raise
+        print(f"error: {exc}", file=sys.stderr)
         return 1

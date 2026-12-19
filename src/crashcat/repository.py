@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -218,8 +219,12 @@ class CrashRepository:
                     trace = normalize_trace(r.stack_trace, app_prefix=app_prefix)
                     issue = matcher.match(trace)
                     report_fp = compute_fingerprint(trace)
-                except Exception:
+                except Exception as exc:
                     # One bad report must never abort the rest of the file.
+                    print(
+                        f"warning: skipping report {r.report_id}: internal: {type(exc).__name__}",
+                        file=sys.stderr,
+                    )
                     invalid_count += 1
                     return
 

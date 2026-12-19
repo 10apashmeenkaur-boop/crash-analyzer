@@ -257,7 +257,7 @@ def test_reset_reinfer_app_prefix_for_new_app(tmp_path: Path) -> None:
         assert repo.get_meta("app_prefix") == SYNTH_APP_PACKAGE
 
 
-def test_ingest_continues_after_per_report_processing_error(tmp_path: Path, monkeypatch) -> None:
+def test_ingest_continues_after_per_report_processing_error(tmp_path: Path, monkeypatch, capsys) -> None:
     import crashcat.repository as repo_mod
 
     db = tmp_path / "safe.db"
@@ -288,6 +288,8 @@ def test_ingest_continues_after_per_report_processing_error(tmp_path: Path, monk
         assert summary.invalid == 1
         assert summary.duplicates == 0
         assert repo.load_seen_ids() == {"r1", "r3"}
+        captured = capsys.readouterr()
+        assert "internal: RuntimeError" in captured.err
 
 
 def test_mixed_timestamp_formats_normalise_to_utc(tmp_path: Path) -> None:
