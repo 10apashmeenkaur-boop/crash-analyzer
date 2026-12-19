@@ -6,6 +6,8 @@ from collections import Counter
 from pathlib import Path
 import sys
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 TESTS_DIR = ROOT / "tests"
 if str(TESTS_DIR) not in sys.path:
@@ -213,7 +215,7 @@ def test_restart_preserves_issue_ids_and_reset_clears_all(tmp_path: Path) -> Non
 def test_four_week_issue_counts_unchanged(tmp_path: Path) -> None:
     data_dir = ROOT / "data"
     if not (data_dir / "reports-week1.txt").exists():
-        return
+        pytest.skip("data missing")
 
     db = tmp_path / "four_weeks.db"
     expected_issues = [39, 42, 43, 43]
@@ -253,3 +255,60 @@ def test_reset_reinfer_app_prefix_for_new_app(tmp_path: Path) -> None:
 
         repo.ingest_file(app2_file)
         assert repo.get_meta("app_prefix") == SYNTH_APP_PACKAGE
+
+
+def test_ingest_continues_after_per_report_processing_error(tmp_path: Path, monkeypatch) -> None:
+    import crashcat.repository as repo_mod
+
+    db = tmp_path / "safe.db"
+    f = tmp_path / "mixed.txt"
+    f.write_text(
+        "\n".join(
+            [
+                _fmt("r1", "2026-11-01T10:00:00Z", "1.0.0", "u1", "yes", STACK_A),
+                _fmt("r_boom", "2026-11-01T10:01:00Z", "1.0.0", "u2", "yes", STACK_B),
+                _fmt("r3", "2026-11-01T10:02:00Z", "1.0.0", "u3", "yes", STACK_A),
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    real_normalize = repo_mod.normalize_trace
+
+    def flaky_normalize(stack_trace: str, *, app_prefix: str | None = None):
+        if "beta failed" in stack_trace:
+            raise RuntimeError("simulated processing error")
+        return real_normalize(stack_trace, app_prefix=app_prefix)
+
+    monkeypatch.setattr(repo_mod, "normalize_trace", flaky_normalize)
+
+    with CrashRepository(db) as repo:
+        summary = repo.ingest_file(f)
+        assert summary.added == 2
+        assert summary.invalid == 1
+        assert summary.duplicates == 0
+        assert repo.load_seen_ids() == {"r1", "r3"}
+
+
+def test_mixed_timestamp_formats_normalise_to_utc(tmp_path: Path) -> None:
+    db = tmp_path / "tz.db"
+    f = tmp_path / "mixed_tz.txt"
+    f.write_text(
+        "\n".join(
+            [
+                # 14:00+05:30 == 08:30Z (earliest!)
+                _fmt("r_ist", "2026-11-01 14:00:00+05:30", "1.0.0", "u1", "yes", STACK_A),
+                # 10:00Z (middle)
+                _fmt("r_utc", "2026-11-01T10:00:00Z", "1.0.0", "u2", "yes", STACK_A),
+                # 07:00-04:00 == 11:00Z (latest!)
+                _fmt("r_edt", "2026-11-01T07:00:00-04:00", "1.0.0", "u3", "yes", STACK_A),
+            ]
+        ),
+        encoding="utf-8",
+    )
+    with CrashRepository(db) as repo:
+        repo.ingest_file(f)
+        ranked = rank_issues(repo.conn)
+        assert len(ranked) == 1
+        assert ranked[0].first_seen == "2026-11-01T08:30:00Z"
+        assert ranked[0].last_seen == "2026-11-01T11:00:00Z"

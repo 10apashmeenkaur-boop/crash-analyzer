@@ -207,14 +207,21 @@ class CrashRepository:
             import_seq = int(cur.lastrowid)
 
             def _persist_report(r: ParseResult) -> None:
+                nonlocal added, invalid_count
                 assert r.report_id is not None
                 assert r.time is not None
                 assert r.release is not None
                 assert r.device is not None
                 assert r.crashed is not None
 
-                trace = normalize_trace(r.stack_trace, app_prefix=app_prefix)
-                issue = matcher.match(trace)
+                try:
+                    trace = normalize_trace(r.stack_trace, app_prefix=app_prefix)
+                    issue = matcher.match(trace)
+                    report_fp = compute_fingerprint(trace)
+                except Exception:
+                    # One bad report must never abort the rest of the file.
+                    invalid_count += 1
+                    return
 
                 if issue.issue_id not in existing_issue_ids:
                     self.conn.execute(
@@ -232,7 +239,6 @@ class CrashRepository:
                     )
                     existing_issue_ids.add(issue.issue_id)
 
-                report_fp = compute_fingerprint(trace)
                 for fp in issue.fingerprints:
                     if fp not in existing_fps:
                         self.conn.execute(
@@ -259,6 +265,7 @@ class CrashRepository:
                         r.stack_trace,
                     ),
                 )
+                added += 1
 
             def _flush_sample_and_infer_prefix() -> None:
                 nonlocal app_prefix
@@ -278,7 +285,6 @@ class CrashRepository:
                     invalid_count += 1
                     continue
 
-                added += 1
                 if app_prefix is None:
                     sample_buffer.append(result)
                     if len(sample_buffer) >= APP_PREFIX_SAMPLE_SIZE:

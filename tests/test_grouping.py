@@ -226,3 +226,24 @@ def test_specific_message_fallback_is_strictly_gated() -> None:
         app_prefix="org.acme.app",
     )
     assert matcher.match(t5).issue_id != matcher.match(t6).issue_id
+
+
+def test_infer_app_prefix_two_packages_and_framework_override() -> None:
+    traces = [
+        "java.lang.IllegalStateException: declined\n"
+        "\tat io.acme.payments.Stripe.charge(Stripe.java:10)\n"
+        "\tat java.lang.Thread.run(Thread.java:1)",
+        "java.lang.SecurityException: bad token\n"
+        "\tat io.acme.auth.TokenVerifier.check(TokenVerifier.java:20)\n"
+        "\tat java.lang.Thread.run(Thread.java:1)",
+    ]
+    assert infer_app_prefix(traces) == "io.acme"
+
+    # Explicit app_prefix must win even if it falls under a framework prefix.
+    n = normalize_trace(
+        "java.lang.RuntimeException: boom\n"
+        "\tat com.google.myapp.Main.run(Main.java:5)\n"
+        "\tat java.lang.Object.wait(Object.java:1)",
+        app_prefix="com.google.myapp",
+    )
+    assert n.app_frames == ("com.google.myapp.Main.run",)

@@ -38,6 +38,9 @@ FRAMEWORK_PREFIXES: tuple[str, ...] = (
 )
 
 _FRAME_RE = re.compile(r"^\s*at\s+([\w.$<>-]+)\(([^)]*)\)\s*$")
+_PY_FRAME_RE = re.compile(r'^\s*File "([^"]+)", line (\d+), in (\S+)\s*$')
+_JS_FRAME_RE = re.compile(r"^\s*at\s+([\w.$<>-]+)\s+\(([^:)]+):(\d+)(?::\d+)?\)\s*$")
+_OBJC_FRAME_RE = re.compile(r"^\s*\d+\s+(\S+)\s+0x[0-9a-fA-F]+\s+(.+?)(?:\s+\+\s+\d+)?\s*$")
 _CAUSED_BY_RE = re.compile(r"^\s*Caused by:\s*(.+)$")
 _SUPPRESSED_RE = re.compile(r"^\s*Suppressed:\s*(.+)$")
 _MORE_RE = re.compile(r"^\s*\.\.\.\s*\d+\s*more\s*$")
@@ -225,6 +228,31 @@ def parse_exception_chain(
                 current_frames.append(formatted)
             continue
 
+        py_match = _PY_FRAME_RE.match(line)
+        if py_match:
+            if not in_suppressed:
+                fname = py_match.group(1).replace("\\", "/").rsplit("/", 1)[-1]
+                line_no = py_match.group(2)
+                fn_name = py_match.group(3)
+                sym = f"{fname}.{fn_name}"
+                current_frames.append(f"{sym}:{line_no}" if include_line_numbers else sym)
+            continue
+
+        js_match = _JS_FRAME_RE.match(line)
+        if js_match:
+            if not in_suppressed:
+                fn_name = normalize_anonymous_numbers(js_match.group(1))
+                line_no = js_match.group(3)
+                current_frames.append(f"{fn_name}:{line_no}" if include_line_numbers else fn_name)
+            continue
+
+        objc_match = _OBJC_FRAME_RE.match(line)
+        if objc_match:
+            if not in_suppressed:
+                sym = f"{objc_match.group(1)}.{objc_match.group(2).strip()}"
+                current_frames.append(sym)
+            continue
+
         if current_type is None:
             current_type, current_msg = _split_exc_header(line)
             current_frames = []
@@ -234,14 +262,21 @@ def parse_exception_chain(
     return chain
 
 
-def infer_app_prefix(stack_traces: Iterable[str]) -> str | None:
-    """Infer the dominant non-framework package prefix from a collection of traces.
+def infer_app_prefix(
+    stack_traces: Iterable[str],
+    *,
+    coverage: float = 0.8,
+) -> str | None:
+    """Infer the longest package prefix covering ~``coverage`` of traces.
 
-    Returns the most common 3-segment (or 2-segment) package prefix among
-    non-framework frames, or None if no non-framework frames exist.
+    Counts each prefix at most once per trace (not per frame) so a single deep
+    recursive stack cannot dominate inference.
     """
-    counts: Counter[str] = Counter()
+    prefix_trace_counts: Counter[str] = Counter()
+    traces_with_app_frames = 0
+
     for trace in stack_traces:
+        seen_in_trace: set[str] = set()
         for line in trace.splitlines():
             match = _FRAME_RE.match(line)
             if not match:
@@ -249,21 +284,38 @@ def infer_app_prefix(stack_traces: Iterable[str]) -> str | None:
             symbol = match.group(1)
             if is_framework_frame(symbol):
                 continue
-            pkg_match = _PKG_PREFIX_RE.match(symbol)
-            if pkg_match:
-                counts[pkg_match.group(1)] += 1
-    if not counts:
+            # Extract package segments (excluding Class and method).
+            parts = symbol.split(".")
+            if len(parts) < 3:
+                continue
+            pkg_parts = parts[:-2]
+            for length in range(2, min(len(pkg_parts), 4) + 1):
+                seen_in_trace.add(".".join(pkg_parts[:length]))
+        if seen_in_trace:
+            traces_with_app_frames += 1
+            for prefix in seen_in_trace:
+                prefix_trace_counts[prefix] += 1
+
+    if not prefix_trace_counts or traces_with_app_frames == 0:
         return None
-    return counts.most_common(1)[0][0]
+
+    threshold = coverage * traces_with_app_frames
+    qualifying = [p for p, c in prefix_trace_counts.items() if c >= threshold]
+    if qualifying:
+        # Longest prefix (most segments, then lexicographic) covering >= threshold.
+        return max(qualifying, key=lambda p: (p.count("."), prefix_trace_counts[p], p))
+    return prefix_trace_counts.most_common(1)[0][0]
 
 
 def _is_app_frame(frame: str, app_prefix: str | None) -> bool:
     symbol = frame.split(":", 1)[0]
+    # Check inferred app prefix BEFORE framework list so apps under
+    # com.google.* or com.squareup.* are not misclassified.
+    if app_prefix is not None and (symbol.startswith(app_prefix + ".") or symbol == app_prefix):
+        return True
     if is_framework_frame(symbol):
         return False
-    if app_prefix is not None:
-        return symbol.startswith(app_prefix + ".") or symbol == app_prefix
-    return True
+    return app_prefix is None
 
 
 def normalize_trace(

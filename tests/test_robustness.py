@@ -7,6 +7,8 @@ import string
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 EVAL_DIR = ROOT / "eval"
 TESTS_DIR = ROOT / "tests"
@@ -139,8 +141,59 @@ def test_non_android_server_and_framework_only_traces() -> None:
 def test_labelled_sample_accuracy_regression() -> None:
     sample_path = ROOT / "data" / "labelled-sample.txt"
     if not sample_path.exists():
-        return
+        pytest.skip("data missing")
     reports = load_labelled_reports(sample_path)
     metrics, _ = evaluate_matcher(reports)
     assert metrics.f1 >= 0.98, f"Expected F1 >= 0.98, got {metrics.f1:.4f}"
     assert len(metrics.merges) == 0, f"Expected 0 merges, got {len(metrics.merges)}"
+
+
+def test_non_java_trace_styles_parse_cleanly() -> None:
+    py_trace = (
+        "ValueError: bad input 42\n"
+        '  File "/app/service/orders.py", line 88, in create_order\n'
+        '  File "/app/api/routes.py", line 19, in handle'
+    )
+    js_trace = (
+        "TypeError: Cannot read property 'id' of null\n"
+        "    at OrderView.render (/src/views/order.js:42:13)\n"
+        "    at App.mount (/src/app.js:12:5)"
+    )
+    swift_trace = (
+        "EXC_BAD_ACCESS: KERN_INVALID_ADDRESS\n"
+        "0   MyApp   0x0000000104a1b2c0 CartViewController.checkout + 124\n"
+        "1   MyApp   0x0000000104a1b300 AppDelegate.didTapBuy + 64"
+    )
+    p = normalize_trace(py_trace)
+    j = normalize_trace(js_trace)
+    s = normalize_trace(swift_trace)
+    assert p.app_frames == ("orders.py.create_order", "routes.py.handle")
+    assert j.app_frames == ("OrderView.render", "App.mount")
+    assert s.app_frames == (
+        "MyApp.CartViewController.checkout",
+        "MyApp.AppDelegate.didTapBuy",
+    )
+
+
+def test_ingest_file_fuzz_never_raises(tmp_path: Path) -> None:
+    from crashcat.repository import CrashRepository
+
+    rng = random.Random(99)
+    fuzz_file = tmp_path / "fuzz_ingest.txt"
+    payload = (
+        "=== report r_good ===\n"
+        "time: 2026-11-02T00:00:00Z\nrelease: 1.0.0\ndevice: X\ncrashed: yes\n\n"
+        "java.lang.NullPointerException: ok\n\tat org.acme.App.run(App.kt:1)\n\n"
+        "=== report r_bad_html ===\n"
+        "time: 2026-11-02T00:01:00Z\nrelease: 1.0.0\ndevice: X\ncrashed: yes\n\n"
+        "<html><body>502</body></html>\n\n"
+        "=== report  ===\n"
+        "garbage\n\n"
+        + "".join(rng.choice(string.printable + "\x00\x01") for _ in range(2000))
+    )
+    fuzz_file.write_text(payload, encoding="utf-8")
+
+    with CrashRepository(tmp_path / "fuzz.db") as repo:
+        summary = repo.ingest_file(fuzz_file)
+        assert summary.added == 1
+        assert summary.invalid >= 2

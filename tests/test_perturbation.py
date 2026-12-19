@@ -7,6 +7,8 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 EVAL_DIR = ROOT / "eval"
 if str(EVAL_DIR) not in sys.path:
@@ -176,7 +178,7 @@ def _apply(
 def test_line_number_shift_does_not_change_scores() -> None:
     sample_path = ROOT / "data" / "labelled-sample.txt"
     if not sample_path.exists():
-        return
+        pytest.skip("data missing")
     reports = load_labelled_reports(sample_path)
     base, _ = evaluate_matcher(reports)
     shifted, _ = evaluate_matcher(_apply(reports, lambda _, s: shift_line_numbers(s, 17)))
@@ -188,7 +190,7 @@ def test_line_number_shift_does_not_change_scores() -> None:
 def test_caused_by_wrapping_does_not_change_scores() -> None:
     sample_path = ROOT / "data" / "labelled-sample.txt"
     if not sample_path.exists():
-        return
+        pytest.skip("data missing")
     reports = load_labelled_reports(sample_path)
     base, _ = evaluate_matcher(reports)
     wrapped, _ = evaluate_matcher(
@@ -202,7 +204,7 @@ def test_caused_by_wrapping_does_not_change_scores() -> None:
 def test_rename_and_refactor_perturbations_keep_zero_merges() -> None:
     sample_path = ROOT / "data" / "labelled-sample.txt"
     if not sample_path.exists():
-        return
+        pytest.skip("data missing")
     reports = load_labelled_reports(sample_path)
     prefix = infer_app_prefix(r.stack_trace for r in reports)
     assert prefix is not None

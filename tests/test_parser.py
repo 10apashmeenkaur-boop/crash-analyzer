@@ -220,3 +220,23 @@ def test_parse_file_handles_bad_utf8_bytes(tmp_path: Path) -> None:
     assert len(results) == 1
     assert results[0].status == "valid"
     assert results[0].report_id == "r_bin"
+
+
+def test_parse_file_handles_bom_crlf_and_zero_byte(tmp_path: Path) -> None:
+    bom_file = tmp_path / "bom.txt"
+    bom_file.write_bytes(b"\xef\xbb\xbf" + make_report(report_id="r_bom").encode("utf-8"))
+    bom_res = list(parse_file(bom_file))
+    assert len(bom_res) == 1
+    assert bom_res[0].status == "valid"
+    assert bom_res[0].report_id == "r_bom"
+
+    crlf_file = tmp_path / "crlf.txt"
+    crlf_file.write_bytes(make_report(report_id="r_crlf_file").replace("\n", "\r\n").encode("utf-8"))
+    crlf_res = list(parse_file(crlf_file))
+    assert len(crlf_res) == 1
+    assert crlf_res[0].status == "valid"
+    assert crlf_res[0].report_id == "r_crlf_file"
+
+    zero_file = tmp_path / "empty.txt"
+    zero_file.write_bytes(b"")
+    assert list(parse_file(zero_file)) == []

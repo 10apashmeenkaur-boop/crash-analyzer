@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, TextIO
 
@@ -68,17 +68,23 @@ class ParseCounts:
 
 
 def parse_timestamp(value: str | None) -> str | None:
-    """Return the stripped timestamp if it is a real ISO-8601 datetime, else None."""
+    """Parse an ISO-8601 datetime and return a normalised UTC string, else None."""
     if not value:
         return None
     cleaned = value.strip()
     if not _ISO_DATETIME_RE.match(cleaned):
         return None
     try:
-        datetime.fromisoformat(cleaned)
+        dt = datetime.fromisoformat(cleaned)
     except ValueError:
         return None
-    return cleaned
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
+    if dt.microsecond:
+        return dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _looks_like_html(text: str) -> bool:
@@ -281,9 +287,9 @@ def parse_file(
     path: str | Path,
     seen_ids: set[str] | None = None,
 ) -> Iterator[ParseResult]:
-    """Stream-parse a crash report file safely (handles bad UTF-8 bytes)."""
+    """Stream-parse a crash report file safely (handles UTF-8 BOM and bad bytes)."""
     file_path = Path(path)
-    with file_path.open("r", encoding="utf-8", errors="replace") as handle:
+    with file_path.open("r", encoding="utf-8-sig", errors="replace") as handle:
         yield from iter_reports(handle, seen_ids=seen_ids, source_file=str(file_path))
 
 
