@@ -1,87 +1,96 @@
-# crashcat
+crashcat 
 
-A Python 3.11+ command-line tool that parses, groups, stores, and ranks crash reports using only the standard library (`sqlite3`, `argparse`).
+A Python 3.11+ command-line tool that parses, groups, stores and ranks crash reports across weekly files. It uses only the standard library (sqlite3, argparse). 
 
-Tested on **Windows 11** with **Python 3.14.5rc1**.
+Tested on Windows 11 with Python 3.14.5rc1 [and 3.12.x, add this line only if you ran the tests on 3.12]. 
 
-## Prerequisites
+Demo video: <PASTE LINK HERE> 
 
-- **Python 3.11+** (ensure `python` is on your `PATH`)
-- **Git**
+Prerequisites 
 
-## Setup
+Python 3.11 or newer (python.org; tick "Add Python to PATH" when installing) 
 
-```powershell
-git clone <repo-url>
-cd crash-categoriser
+Git 
 
-# Create a data/ folder and copy your crash report files into it
-# (data/ is not included in the repository)
-mkdir data
-# Place labelled-sample.txt and reports-week1.txt .. reports-week4.txt in .\data\
+Setup (Windows PowerShell) 
 
-# Create and activate a virtual environment
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+git clone <repo-url> 
+cd crash-categoriser 
+ 
+python -m venv .venv 
+.\.venv\Scripts\Activate.ps1 
+pip install -e ".[dev]" 
 
-# Install crashcat (use ".[dev]" to include pytest)
-pip install -e .
-pip install -e ".[dev]"
-```
+If PowerShell blocks Activate.ps1, run Set-ExecutionPolicy -Scope Process Bypass and try again, or use ..venv\Scripts\activate.bat in Command Prompt. 
 
-## Usage
+Create a data folder and copy the five dataset files into it (data/ is not in the repository): 
 
-```powershell
-# Start clean and import weeks 1 to 4 in order
-crashcat reset
-crashcat import data\reports-week1.txt
-crashcat import data\reports-week2.txt
-crashcat import data\reports-week3.txt
-crashcat import data\reports-week4.txt
+mkdir data 
+ 
+data\reports-week1.txt 
+data\reports-week2.txt 
+data\reports-week3.txt 
+data\reports-week4.txt 
+data\labelled-sample.txt 
 
-# View the ranked issue list (top 20 by default; --all shows every issue)
-crashcat issues
-crashcat issues --all
+Usage 
 
-# Inspect an issue (stable title, latest crash site, latest-release stack trace capped at 40 lines)
-crashcat show ISS-0005
-crashcat show ISS-0007
+Process the weekly files in order. Each import prints a file summary (added, duplicates, invalid), the number of issues per status, and the ranked issue list. 
 
-# List reports in an issue (optional --limit)
-crashcat reports ISS-0036 --limit 5
-```
+crashcat reset 
+crashcat import data\reports-week1.txt 
+crashcat import data\reports-week2.txt 
+crashcat import data\reports-week3.txt 
+crashcat import data\reports-week4.txt 
 
-### Database Options
+Look at the results: 
 
-- By default, state is stored in `crashcat.db` in the current working directory.
-- Use `--db <path>` before any subcommand to target a different database file (e.g. `crashcat --db other.db issues`).
-- Run `crashcat reset` (or `crashcat --db other.db reset`) before switching to a different application's dataset so the old `app_prefix`, seen report IDs, and issues are cleared.
+crashcat issues              (top 20; add --all for every issue) 
+crashcat show ISS-0005       (title, status, stats, example stack trace) 
+crashcat show ISS-0007 
+crashcat reports ISS-0036 --limit 5 
 
-## Tests, Evaluation, and Benchmarks
+If crashcat is not recognised, the virtual environment is not active, or you can use python -m crashcat instead. 
 
-```powershell
-# Run the test suite
-pytest
+Database 
 
-# Evaluate grouping accuracy against data/labelled-sample.txt
-python eval\eval_grouping.py
-python eval\eval_grouping.py --holdout --seed 42
+State is saved in crashcat.db in the current folder, so it survives restarts. 
 
-# Run the perturbation benchmark table
-python eval\perturbation_report.py
+--db <path> before a command uses another database file, for example crashcat --db other.db issues. 
 
-# Run end-to-end integrity checks across weeks 1 to 4
-python eval\integrity_check.py
-```
+Run crashcat reset before importing a different app's data. It clears the issues, seen report IDs and the inferred app package. 
 
-## Assumptions
+Tests, evaluation and benchmarks 
 
-- **Valid report:** starts with `=== report <ID> ===` (non-empty ID), has a real ISO-8601 datetime `time`, non-empty `release` and `device`, `crashed` equal to `yes`/`no`, and a non-empty, non-HTML stack trace. `user` is optional (displayed as `-`).
-- **Duplicate:** a valid report whose ID was already imported (first valid copy wins; invalid copies never mark an ID as seen). Re-importing a file adds nothing and leaves statuses unchanged.
-- **Present in a file:** an issue is considered present in an import only if it has at least one valid, non-duplicate report in that file.
-- **Processing order:** lifecycle statuses (`new`, `ongoing`, `back`, `quiet`) follow import processing order (`import_seq`), not file names.
-- **No hard-coded apps:** the app's package prefix is inferred automatically from the first 500 valid reports of a new database.
+python -m pytest 
+python eval\eval_grouping.py 
+python eval\eval_grouping.py --holdout --seed 42 
+python eval\perturbation_report.py 
+python eval\integrity_check.py 
+python <PATH TO BENCHMARK SCRIPT> 
 
-## How AI Tools Were Used
+eval_grouping.py, integrity_check.py and the accuracy test need data\labelled-sample.txt and the weekly files in `data`. [If the accuracy test skips when the file is missing, say so here.] 
 
-This project was built with the **Antigravity** coding agent. I directed the architecture, requirements, and scope, reviewed each step's results and trade-offs, and required quantitative evaluation evidence (baseline comparison, ablation, threshold sweep, perturbation tests, real-data checks, and scale profiling) before accepting changes.
+Assumptions 
+
+Valid report: has a === report <ID> === header with a non-empty ID, a real ISO-8601 time, non-empty release and device, crashed of yes or no, and a non-empty stack trace that is not an HTML error page. user is optional and shown as -. 
+
+Duplicate: a valid report whose ID was already imported, in this file or an earlier one. The first valid copy wins. Invalid copies never mark an ID as seen. 
+
+Present in a file: an issue is present only if it has at least one valid, non-duplicate report in that file. Re-importing a file adds nothing and changes no status. 
+
+Previous file: statuses (new, ongoing, back, quiet) follow the order files were imported, not their names. 
+
+App code: the app's package is inferred from the first 500 valid reports, never hard-coded. 
+
+Ranking: distinct users in the latest file first, then crashed reports, total reports and cumulative users. Quiet issues rank last. 
+
+How I used AI tools 
+
+I built this project using the Antigravity coding agent for the code. I planned the overall approach, broke the work into smaller steps and gave the agent instructions for each stage. I used AI to write the architecture, evaluation, implementation, and documentation. 
+
+I ran the tests and evaluation scripts myself and checked whether the results were reasonable and consistent . I caught a few issues along the way, including a real refactor being incorrectly split into two separate issues, incorrect numbers in my design notes, and a word count that didn't match the actual documentation. 
+
+I also evaluated different approaches and decided which ones to keep or reject based on their results. I rejected weighted similarity because it was causing incorrect matches. 
+
+Overall, AI helped with a significant part of the coding and writing, while I handled the planning, direction, testing, validation and most of the  technical decisions. 
