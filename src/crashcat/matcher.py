@@ -79,7 +79,8 @@ class IssueMatcher:
        overlap >= ``method_similarity_threshold``.
     4. Gated specific-message fallback (when enabled) when the non-empty
        ``(root_exception, cleaned_message)`` pair belongs to ONLY ONE existing
-       issue AND at least one normalised app frame is shared.
+       issue, contains ``<UUID>``, the top app frame changed, AND at least one
+       normalised caller frame is shared.
     5. Otherwise create a new permanent issue.
     """
 
