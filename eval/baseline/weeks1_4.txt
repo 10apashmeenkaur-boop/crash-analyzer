@@ -1,0 +1,113 @@
+﻿Database reset: C:\Users\LENOVO\AppData\Local\Temp\crashcat_baseline.db
+Import #1: c:\Users\LENOVO\OneDrive\Desktop\crash-categoriser\data\reports-week1.txt
+Summary: added=5,525, duplicates=54, invalid=19, new_issues=39
+Status counts: new=39, ongoing=0, back=0, quiet=0
+
+RANK  ISSUE     STATUS  CUR_USERS  TOT_USERS  REPORTS  FIRST       LAST        RELEASES     TITLE
+----  --------  ------  ---------  ---------  -------  ----------  ----------  -----------  -----
+1     ISS-0005  new     875        875        953      2026-11-02  2026-11-08  4.1.0,4.2.0  NullPointerException: Attempt to invoke virtual method '<STR>' on a null object reference in FeedAdapter.bindEntry
+2     ISS-0004  new     582        582        617      2026-11-02  2026-11-08  4.1.0,4.2.0  OutOfMemoryError: Failed to allocate a <NUM> byte allocation with <NUM> free bytes and <NUM> un... in ImageLoader.readAll
+3     ISS-0010  new     522        522        557      2026-11-02  2026-11-08  4.1.0,4.2.0  SocketException: Socket closed in ApiClient.execute
+4     ISS-0007  new     221        221        225      2026-11-02  2026-11-08  4.1.0,4.2.0  IllegalStateException: Draft <UUID> already committed in DraftStore.autosave
+5     ISS-0006  new     200        200        205      2026-11-02  2026-11-08  4.1.0,4.2.0  ApiException: HTTP <NUM> for GET <URL> in ApiException$Companion.from
+6     ISS-0002  new     199        199        210      2026-11-02  2026-11-08  4.1.0,4.2.0  SecurityException: Caller com.driftwood.journal needs to hold '<STR>' or '<STR>' to set exact al... in ReminderScheduler.schedule
+7     ISS-0021  new     199        199        202      2026-11-02  2026-11-08  4.1.0,4.2.0  IndexOutOfBoundsException: Inconsistency detected. Invalid view holder adapter positionViewHolder{<HEX>... in RecyclerView$Recycler.validateViewHolderForOffsetPosition
+8     ISS-0001  new     173        173        175      2026-11-02  2026-11-08  4.1.0,4.2.0  FileNotFoundException: <PATH>/<UUID>.jpg: open failed: ENOENT (No such file or directory) in AttachmentStore.open
+9     ISS-0034  new     169        169        172      2026-11-04  2026-11-08  4.2.0        IllegalArgumentException: Unknown entry type: DRAWING in EntryType$Companion.fromString
+10    ISS-0019  new     166        166        172      2026-11-02  2026-11-08  4.1.0,4.2.0  NullPointerException in SyncWorker.mergeRemote
+11    ISS-0014  new     164        164        167      2026-11-02  2026-11-08  4.1.0,4.2.0  SQLiteDatabaseLockedException: database is locked (code <NUM> SQLITE_BUSY) in EntryDao_Impl.insert
+12    ISS-0026  new     153        153        157      2026-11-02  2026-11-08  4.1.0,4.2.0  UninitializedPropertyAccessException: lateinit property binding has not been initialized in BaseFragment.getBinding
+13    ISS-0011  new     127        127        127      2026-11-02  2026-11-08  4.1.0,4.2.0  SQLiteDatabaseLockedException: database is locked (code <NUM> SQLITE_BUSY) in EntryDao_Impl.update
+14    ISS-0013  new     125        125        127      2026-11-02  2026-11-08  4.1.0,4.2.0  NullPointerException in EntryEditor.save
+15    ISS-0016  new     120        120        123      2026-11-02  2026-11-08  4.1.0,4.2.0  ApiException: HTTP <NUM> for GET <URL> in ApiException$Companion.from
+16    ISS-0018  new     119        119        122      2026-11-02  2026-11-06  4.1.0        ArrayIndexOutOfBoundsException: length=<NUM>; index=<NUM> in ExifReader.readOrientation
+17    ISS-0015  new     104        104        105      2026-11-02  2026-11-08  4.1.0,4.2.0  UninitializedPropertyAccessException: lateinit property binding has not been initialized in BaseFragment.getBinding
+18    ISS-0020  new     92         92         94       2026-11-02  2026-11-08  4.1.0,4.2.0  IllegalStateException: No prompt pack quiet-lists for locale hi_IN in PromptRepository.packFor
+19    ISS-0038  new     88         88         89       2026-11-06  2026-11-08  4.1.0,4.2.0  JsonDataException: Expected BEGIN_OBJECT but was STRING at path $.entries[<NUM>].mood in JsonUtf8Reader.beginObject
+20    ISS-0022  new     55         55         57       2026-11-02  2026-11-06  4.1.0        NullPointerException: Parameter specified as non-null is null: method com.driftwood.journal.ui.them... in ThemeManager.apply
+
+Showing top 20 of 39 issues (use --all to show all).
+Import #2: c:\Users\LENOVO\OneDrive\Desktop\crash-categoriser\data\reports-week2.txt
+Summary: added=6,275, duplicates=71, invalid=19, new_issues=3
+Status counts: new=3, ongoing=38, back=0, quiet=1
+
+RANK  ISSUE     STATUS   CUR_USERS  TOT_USERS  REPORTS  FIRST       LAST        RELEASES           TITLE
+----  --------  -------  ---------  ---------  -------  ----------  ----------  -----------------  -----
+1     ISS-0005  ongoing  924        1648       1965     2026-11-02  2026-11-15  4.1.0,4.2.0,4.3.0  NullPointerException: Attempt to invoke virtual method '<STR>' on a null object reference in FeedAdapter.bindEntry
+2     ISS-0004  ongoing  572        1092       1237     2026-11-02  2026-11-15  4.1.0,4.2.0,4.3.0  OutOfMemoryError: Failed to allocate a <NUM> byte allocation with <NUM> free bytes and <NUM> un... in ImageLoader.readAll
+3     ISS-0034  ongoing  262        417        445      2026-11-04  2026-11-15  4.2.0,4.3.0        IllegalArgumentException: Unknown entry type: DRAWING in EntryType$Companion.fromString
+4     ISS-0007  ongoing  262        469        500      2026-11-02  2026-11-15  4.1.0,4.2.0,4.3.0  IllegalStateException: Draft <UUID> already committed in DraftStore.autosave
+5     ISS-0038  ongoing  251        338        350      2026-11-06  2026-11-15  4.1.0,4.2.0,4.3.0  JsonDataException: Expected BEGIN_OBJECT but was STRING at path $.entries[<NUM>].mood in JsonUtf8Reader.beginObject
+6     ISS-0039  ongoing  224        251        261      2026-11-08  2026-11-15  4.2.0,4.3.0        DateTimeParseException: Text '<STR>' could not be parsed at index <NUM> in Dates.parseInstant
+7     ISS-0021  ongoing  218        408        426      2026-11-02  2026-11-15  4.1.0,4.2.0,4.3.0  IndexOutOfBoundsException: Inconsistency detected. Invalid view holder adapter positionViewHolder{<HEX>... in RecyclerView$Recycler.validateViewHolderForOffsetPosition
+8     ISS-0006  ongoing  207        398        416      2026-11-02  2026-11-15  4.1.0,4.2.0,4.3.0  ApiException: HTTP <NUM> for GET <URL> in ApiException$Companion.from
+9     ISS-0014  ongoing  188        347        359      2026-11-02  2026-11-15  4.1.0,4.2.0,4.3.0  SQLiteDatabaseLockedException: database is locked (code <NUM> SQLITE_BUSY) in EntryDao_Impl.insert
+10    ISS-0001  ongoing  186        352        369      2026-11-02  2026-11-15  4.1.0,4.2.0,4.3.0  FileNotFoundException: <PATH>/<UUID>.jpg: open failed: ENOENT (No such file or directory) in AttachmentStore.open
+11    ISS-0018  ongoing  173        289        297      2026-11-02  2026-11-15  4.1.0,4.3.0        ArrayIndexOutOfBoundsException: length=<NUM>; index=<NUM> in ExifReader.readOrientation
+12    ISS-0011  ongoing  144        269        272      2026-11-02  2026-11-15  4.1.0,4.2.0,4.3.0  SQLiteDatabaseLockedException: database is locked (code <NUM> SQLITE_BUSY) in EntryDao_Impl.update
+13    ISS-0026  ongoing  140        293        302      2026-11-02  2026-11-15  4.1.0,4.2.0,4.3.0  UninitializedPropertyAccessException: lateinit property binding has not been initialized in BaseFragment.getBinding
+14    ISS-0013  ongoing  124        245        253      2026-11-02  2026-11-15  4.1.0,4.2.0,4.3.0  NullPointerException in EntryEditor.save
+15    ISS-0040  new      122        122        125      2026-11-11  2026-11-15  4.3.0              RuntimeException: start failed. in VoiceRecorder.start
+16    ISS-0016  ongoing  117        235        243      2026-11-02  2026-11-15  4.1.0,4.2.0,4.3.0  ApiException: HTTP <NUM> for GET <URL> in ApiException$Companion.from
+17    ISS-0010  ongoing  115        630        673      2026-11-02  2026-11-15  4.1.0,4.2.0,4.3.0  SocketException: Socket closed in ApiClient.execute
+18    ISS-0002  ongoing  109        294        323      2026-11-02  2026-11-13  4.1.0,4.2.0        SecurityException: Caller com.driftwood.journal needs to hold '<STR>' or '<STR>' to set exact al... in ReminderScheduler.schedule
+19    ISS-0041  new      109        109        111      2026-11-11  2026-11-15  4.3.0              IllegalArgumentException: Required value was null. in SyncWorker.mergeRemote
+20    ISS-0015  ongoing  101        204        208      2026-11-02  2026-11-15  4.1.0,4.2.0,4.3.0  UninitializedPropertyAccessException: lateinit property binding has not been initialized in BaseFragment.getBinding
+
+Showing top 20 of 42 issues (use --all to show all).
+Import #3: c:\Users\LENOVO\OneDrive\Desktop\crash-categoriser\data\reports-week3.txt
+Summary: added=6,272, duplicates=52, invalid=19, new_issues=1
+Status counts: new=1, ongoing=39, back=1, quiet=2
+
+RANK  ISSUE     STATUS   CUR_USERS  TOT_USERS  REPORTS  FIRST       LAST        RELEASES                 TITLE
+----  --------  -------  ---------  ---------  -------  ----------  ----------  -----------------------  -----
+1     ISS-0005  ongoing  877        2241       2937     2026-11-02  2026-11-22  4.1.0,4.2.0,4.3.0,4.4.0  NullPointerException: Attempt to invoke virtual method '<STR>' on a null object reference in FeedAdapter.bindEntry
+2     ISS-0004  ongoing  601        1562       1899     2026-11-02  2026-11-22  4.1.0,4.2.0,4.3.0,4.4.0  OutOfMemoryError: Failed to allocate a <NUM> byte allocation with <NUM> free bytes and <NUM> un... in ImageLoader.readAll
+3     ISS-0018  ongoing  296        565        605      2026-11-02  2026-11-22  4.1.0,4.3.0,4.4.0        ArrayIndexOutOfBoundsException: length=<NUM>; index=<NUM> in ExifReader.readOrientation
+4     ISS-0039  ongoing  254        494        520      2026-11-08  2026-11-22  4.2.0,4.3.0,4.4.0        DateTimeParseException: Text '<STR>' could not be parsed at index <NUM> in Dates.parseInstant
+5     ISS-0038  ongoing  251        575        618      2026-11-06  2026-11-22  4.1.0,4.2.0,4.3.0,4.4.0  JsonDataException: Expected BEGIN_OBJECT but was STRING at path $.entries[<NUM>].mood in JsonUtf8Reader.beginObject
+6     ISS-0006  ongoing  231        615        654      2026-11-02  2026-11-22  4.1.0,4.2.0,4.3.0,4.4.0  ApiException: HTTP <NUM> for GET <URL> in ApiException$Companion.from
+7     ISS-0007  ongoing  214        661        720      2026-11-02  2026-11-22  4.1.0,4.2.0,4.3.0,4.4.0  IllegalStateException: Draft <UUID> already committed in DraftStore.autosave
+8     ISS-0014  ongoing  202        536        564      2026-11-02  2026-11-22  4.1.0,4.2.0,4.3.0,4.4.0  SQLiteDatabaseLockedException: database is locked (code <NUM> SQLITE_BUSY) in EntryDao_Impl.insert
+9     ISS-0021  ongoing  193        578        625      2026-11-02  2026-11-22  4.1.0,4.2.0,4.3.0,4.4.0  IndexOutOfBoundsException: Inconsistency detected. Invalid view holder adapter positionViewHolder{<HEX>... in RecyclerView$Recycler.validateViewHolderForOffsetPosition
+10    ISS-0001  ongoing  178        522        553      2026-11-02  2026-11-22  4.1.0,4.2.0,4.3.0,4.4.0  FileNotFoundException: <PATH>/<UUID>.jpg: open failed: ENOENT (No such file or directory) in AttachmentStore.open
+11    ISS-0026  ongoing  162        451        467      2026-11-02  2026-11-22  4.1.0,4.2.0,4.3.0,4.4.0  UninitializedPropertyAccessException: lateinit property binding has not been initialized in BaseFragment.getBinding
+12    ISS-0010  ongoing  148        762        825      2026-11-02  2026-11-22  4.1.0,4.2.0,4.3.0,4.4.0  SocketException: Socket closed in ApiClient.execute
+13    ISS-0041  ongoing  147        252        260      2026-11-11  2026-11-22  4.3.0,4.4.0              IllegalArgumentException: Required value was null. in SyncWorker.mergeRemote
+14    ISS-0013  ongoing  138        378        396      2026-11-02  2026-11-22  4.1.0,4.2.0,4.3.0,4.4.0  NullPointerException in EntryEditor.save
+15    ISS-0016  ongoing  137        364        381      2026-11-02  2026-11-22  4.1.0,4.2.0,4.3.0,4.4.0  ApiException: HTTP <NUM> for GET <URL> in ApiException$Companion.from
+16    ISS-0011  ongoing  120        380        393      2026-11-02  2026-11-22  4.1.0,4.2.0,4.3.0,4.4.0  SQLiteDatabaseLockedException: database is locked (code <NUM> SQLITE_BUSY) in EntryDao_Impl.update
+17    ISS-0034  ongoing  116        526        562      2026-11-04  2026-11-20  4.2.0,4.3.0              IllegalArgumentException: Unknown entry type: DRAWING in EntryType$Companion.fromString
+18    ISS-0015  ongoing  104        303        315      2026-11-02  2026-11-22  4.1.0,4.2.0,4.3.0,4.4.0  UninitializedPropertyAccessException: lateinit property binding has not been initialized in BaseFragment.getBinding
+19    ISS-0040  ongoing  89         210        216      2026-11-11  2026-11-20  4.3.0                    RuntimeException: start failed. in VoiceRecorder.start
+20    ISS-0020  ongoing  84         257        270      2026-11-02  2026-11-22  4.1.0,4.2.0,4.3.0,4.4.0  IllegalStateException: No prompt pack quiet-lists for locale hi_IN in PromptRepository.packFor
+
+Showing top 20 of 43 issues (use --all to show all).
+Import #4: c:\Users\LENOVO\OneDrive\Desktop\crash-categoriser\data\reports-week4.txt
+Summary: added=6,338, duplicates=76, invalid=19, new_issues=0
+Status counts: new=0, ongoing=38, back=0, quiet=5
+
+RANK  ISSUE     STATUS   CUR_USERS  TOT_USERS  REPORTS  FIRST       LAST        RELEASES                 TITLE
+----  --------  -------  ---------  ---------  -------  ----------  ----------  -----------------------  -----
+1     ISS-0005  ongoing  930        2757       3983     2026-11-02  2026-11-29  4.1.0,4.2.0,4.3.0,4.4.0  NullPointerException: Attempt to invoke virtual method '<STR>' on a null object reference in FeedAdapter.bindEntry
+2     ISS-0004  ongoing  608        1988       2559     2026-11-02  2026-11-29  4.1.0,4.2.0,4.3.0,4.4.0  OutOfMemoryError: Failed to allocate a <NUM> byte allocation with <NUM> free bytes and <NUM> un... in ImageLoader.readAll
+3     ISS-0018  ongoing  307        831        925      2026-11-02  2026-11-29  4.1.0,4.3.0,4.4.0        ArrayIndexOutOfBoundsException: length=<NUM>; index=<NUM> in ExifReader.readOrientation
+4     ISS-0007  ongoing  240        868        967      2026-11-02  2026-11-29  4.1.0,4.2.0,4.3.0,4.4.0  IllegalStateException: Draft <UUID> already committed in DraftStore.autosave
+5     ISS-0039  ongoing  239        711        769      2026-11-08  2026-11-29  4.2.0,4.3.0,4.4.0        DateTimeParseException: Text '<STR>' could not be parsed at index <NUM> in Dates.parseInstant
+6     ISS-0038  ongoing  233        780        861      2026-11-06  2026-11-29  4.1.0,4.2.0,4.3.0,4.4.0  JsonDataException: Expected BEGIN_OBJECT but was STRING at path $.entries[<NUM>].mood in JsonUtf8Reader.beginObject
+7     ISS-0006  ongoing  228        819        888      2026-11-02  2026-11-29  4.1.0,4.2.0,4.3.0,4.4.0  ApiException: HTTP <NUM> for GET <URL> in ApiException$Companion.from
+8     ISS-0014  ongoing  205        716        774      2026-11-02  2026-11-29  4.1.0,4.2.0,4.3.0,4.4.0  SQLiteDatabaseLockedException: database is locked (code <NUM> SQLITE_BUSY) in EntryDao_Impl.insert
+9     ISS-0021  ongoing  199        758        833      2026-11-02  2026-11-29  4.1.0,4.2.0,4.3.0,4.4.0  IndexOutOfBoundsException: Inconsistency detected. Invalid view holder adapter positionViewHolder{<HEX>... in RecyclerView$Recycler.validateViewHolderForOffsetPosition
+10    ISS-0001  ongoing  191        688        753      2026-11-02  2026-11-29  4.1.0,4.2.0,4.3.0,4.4.0  FileNotFoundException: <PATH>/<UUID>.jpg: open failed: ENOENT (No such file or directory) in AttachmentStore.open
+11    ISS-0026  ongoing  162        603        634      2026-11-02  2026-11-29  4.1.0,4.2.0,4.3.0,4.4.0  UninitializedPropertyAccessException: lateinit property binding has not been initialized in BaseFragment.getBinding
+12    ISS-0041  ongoing  160        403        424      2026-11-11  2026-11-29  4.3.0,4.4.0              IllegalArgumentException: Required value was null. in SyncWorker.mergeRemote
+13    ISS-0013  ongoing  153        518        551      2026-11-02  2026-11-29  4.1.0,4.2.0,4.3.0,4.4.0  NullPointerException in EntryEditor.save
+14    ISS-0010  ongoing  134        877        962      2026-11-02  2026-11-29  4.1.0,4.2.0,4.3.0,4.4.0  SocketException: Socket closed in ApiClient.execute
+15    ISS-0043  ongoing  130        204        214      2026-11-18  2026-11-29  4.4.0                    Resources$NotFoundException: Font resource ID #<HEX> could not be retrieved. in PdfExporter.loadFonts
+16    ISS-0022  ongoing  127        257        265      2026-11-02  2026-11-29  4.1.0,4.4.0              NullPointerException: Parameter specified as non-null is null: method com.driftwood.journal.ui.them... in ThemeManager.apply
+17    ISS-0011  ongoing  116        484        513      2026-11-02  2026-11-29  4.1.0,4.2.0,4.3.0,4.4.0  SQLiteDatabaseLockedException: database is locked (code <NUM> SQLITE_BUSY) in EntryDao_Impl.update
+18    ISS-0015  ongoing  115        414        433      2026-11-02  2026-11-29  4.1.0,4.2.0,4.3.0,4.4.0  UninitializedPropertyAccessException: lateinit property binding has not been initialized in BaseFragment.getBinding
+19    ISS-0016  ongoing  110        469        494      2026-11-02  2026-11-29  4.1.0,4.2.0,4.3.0,4.4.0  ApiException: HTTP <NUM> for GET <URL> in ApiException$Companion.from
+20    ISS-0020  ongoing  100        354        371      2026-11-02  2026-11-29  4.1.0,4.2.0,4.3.0,4.4.0  IllegalStateException: No prompt pack quiet-lists for locale hi_IN in PromptRepository.packFor
+
+Showing top 20 of 43 issues (use --all to show all).
