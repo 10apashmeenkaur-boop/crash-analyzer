@@ -2,7 +2,7 @@
 
 A Python 3.11+ command-line tool that parses, groups, stores, and ranks crash reports using only the standard library (`sqlite3`, `argparse`).
 
-- Demo video: DEMO_VIDEO_URL_TODO
+- Demo video: https://www.loom.com/share/8c4e51c6e12c4638a42e7d77b569a7d0
 - Tested on: **Windows 11** with **Python 3.14.5rc1**
 
 ## Prerequisites
@@ -99,4 +99,12 @@ python eval/benchmark.py --n 60000
 
 ## AI Usage
 
-AUTHOR_TO_WRITE
+I used Antigravity as my coding agent throughout the project. I did the planning the architecture, breaking the implementation into smaller stages, writing prompts for each stage and reviewing the results.
+
+I used AI to help with the implementation, evaluation scripts, testing setup and documentation. I independently ran the tests and evaluation scripts at each stage to account for and verify the agent's summaries.
+
+I also caught and corrected several issues during development. For example, the initial grouping logic incorrectly split a real refactor into two separate issues. I also caught incorrect numbers in the perturbation results and discrepancies in the documentation. I experimented with different matching approaches and rejected weighted similarity because it introduced false matches.
+
+I maintained the project through Git with separate commits for each development stage. By the end, I had 49 passing tests, an evaluation showing a pairwise F1 score of 0.9911, and an integrity check for the stored data.
+
+Overall, AI handled a significant part of the coding, but I directed the development, reviewed the implementation, validated the results and made the final decisions about what worked and what needed changing.
